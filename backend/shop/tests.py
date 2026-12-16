@@ -1,0 +1,192 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.test import APITestCase
+
+from .models import CustomUser, Order, Product, WishlistItem
+
+
+class AdminUserLoginTests(APITestCase):
+    def test_django_superuser_can_log_in_through_api(self):
+        user_model = get_user_model()
+        user_model.objects.create_superuser(
+            username="store-admin",
+            email="store-admin@example.com",
+            password="test-password-123",
+            first_name="Store",
+            last_name="Admin",
+        )
+
+        response = self.client.post(
+            "/login/",
+            {"username": "store-admin", "password": "test-password-123"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+        self.assertEqual(response.data["first_name"], "Store")
+        self.assertEqual(response.data["last_name"], "Admin")
+        self.assertEqual(
+            RefreshToken(response.data["refresh"])["account_type"],
+            "django",
+        )
+
+    def test_django_admin_refresh_token_can_be_used(self):
+        user_model = get_user_model()
+        user_model.objects.create_user(
+            username="refresh-admin",
+            password="admin-password-123",
+        )
+        login_response = self.client.post(
+            "/login/",
+            {"username": "refresh-admin", "password": "admin-password-123"},
+            format="json",
+        )
+
+        refresh_response = self.client.post(
+            "/token/refresh/",
+            {"refresh": login_response.data["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(refresh_response.status_code, 200, refresh_response.data)
+        self.assertIn("access", refresh_response.data)
+
+    def test_custom_user_can_still_log_in_through_api(self):
+        CustomUser.objects.create(
+            username="store-customer",
+            first_name="Store",
+            last_name="Customer",
+            email="store-customer@example.com",
+            password=make_password("customer-password-123"),
+        )
+
+        response = self.client.post(
+            "/login/",
+            {"username": "store-customer", "password": "customer-password-123"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+        self.assertEqual(response.data["first_name"], "Store")
+        self.assertEqual(response.data["last_name"], "Customer")
+        self.assertEqual(
+            RefreshToken(response.data["refresh"])["account_type"],
+            "custom",
+        )
+
+
+class PerAccountStoreTests(APITestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.first_user = user_model.objects.create_user(
+            username="first-user",
+            password="first-password-123",
+        )
+        self.second_user = user_model.objects.create_user(
+            username="second-user",
+            password="second-password-123",
+        )
+        self.product = Product.objects.create(
+            name="Admin Product",
+            description="A product created in Django admin.",
+            price="42.50",
+            stock=3,
+        )
+
+    def authenticate_as(self, user):
+        refresh = RefreshToken.for_user(user)
+        refresh["account_type"] = "django"
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}",
+        )
+
+    def test_wishlist_is_private_to_each_account(self):
+        self.authenticate_as(self.first_user)
+        response = self.client.post(
+            "/wishlist/",
+            {"product_id": self.product.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["name"], "Admin Product")
+
+        self.authenticate_as(self.second_user)
+        response = self.client.get("/wishlist/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+        self.assertEqual(
+            WishlistItem.objects.get().django_user_id,
+            self.first_user.id,
+        )
+
+    def test_custom_user_can_save_a_wishlist_item(self):
+        custom_user = CustomUser.objects.create(
+            username="custom-customer",
+            email="custom-customer@example.com",
+            password=make_password("customer-password-123"),
+        )
+        refresh = RefreshToken.for_user(custom_user)
+        refresh["account_type"] = "custom"
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}",
+        )
+
+        response = self.client.post(
+            "/wishlist/",
+            {"product_id": self.product.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(
+            WishlistItem.objects.get().custom_user_id,
+            custom_user.id,
+        )
+
+    def test_custom_user_refresh_keeps_account_authentication(self):
+        CustomUser.objects.create(
+            username="refresh-customer",
+            email="refresh-customer@example.com",
+            password=make_password("customer-password-123"),
+        )
+        login_response = self.client.post(
+            "/login/",
+            {"username": "refresh-customer", "password": "customer-password-123"},
+            format="json",
+        )
+
+        refresh_response = self.client.post(
+            "/token/refresh/",
+            {"refresh": login_response.data["refresh"]},
+            format="json",
+        )
+        self.assertEqual(refresh_response.status_code, 200, refresh_response.data)
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {refresh_response.data['access']}",
+        )
+        wishlist_response = self.client.get("/wishlist/")
+
+        self.assertEqual(wishlist_response.status_code, 200, wishlist_response.data)
+
+    def test_confirmed_order_is_saved_for_the_account(self):
+        self.authenticate_as(self.first_user)
+        response = self.client.post(
+            "/orders/",
+            {"product_ids": [self.product.id, -1]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["total"], "72.49")
+
+        order = Order.objects.get()
+        self.assertEqual(order.django_user_id, self.first_user.id)
+        self.assertEqual(order.items.count(), 2)

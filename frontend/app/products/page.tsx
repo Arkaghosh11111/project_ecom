@@ -1,0 +1,229 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { authenticatedFetch } from '../../lib/authenticatedFetch';
+
+type Product = {
+  id: number;
+  name: string;
+  description: string;
+  price: string;
+  stock: number;
+};
+
+export default function ProductsPage() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [selectedProducts, setSelectedProducts] = useState<Product[]>([]);
+  const [wishlistProducts, setWishlistProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [wishlistError, setWishlistError] = useState('');
+  const router = useRouter();
+  const canShowProducts = !isLoading && !error;
+  const hasDemoProducts = products.some((product) => product.id < 0);
+  const displayedProducts = products;
+
+  useEffect(() => {
+    setSelectedProducts(
+      JSON.parse(localStorage.getItem('checkoutProducts') ?? '[]') as Product[],
+    );
+
+    const loadProducts = async () => {
+      try {
+        const response = await fetch('http://localhost:8000/products/');
+        if (!response.ok) {
+          throw new Error('Unable to load products. Please try again later.');
+        }
+
+        const data: Product[] = await response.json();
+        setProducts(data);
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'Unable to load products. Please try again later.',
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    const loadWishlist = async () => {
+      const token = localStorage.getItem('accessToken');
+      if (!token) {
+        setWishlistProducts([]);
+        return;
+      }
+
+      try {
+        const response = await authenticatedFetch('http://localhost:8000/wishlist/');
+        if (!response.ok) {
+          throw new Error('Unable to load your wishlist.');
+        }
+
+        const data: Product[] = await response.json();
+        setWishlistProducts(data);
+      } catch (loadError) {
+        setWishlistError(
+          loadError instanceof Error ? loadError.message : 'Unable to load your wishlist.',
+        );
+      }
+    };
+
+    void loadProducts();
+    void loadWishlist();
+  }, []);
+
+  const togglePurchase = (product: Product) => {
+    const nextProducts = selectedProducts.some((item) => item.id === product.id)
+      ? selectedProducts.filter((item) => item.id !== product.id)
+      : [...selectedProducts, product];
+
+    setSelectedProducts(nextProducts);
+    localStorage.setItem('checkoutProducts', JSON.stringify(nextProducts));
+  };
+
+  const handlePurchaseClick = (product: Product) => {
+    if (!localStorage.getItem('accessToken')) {
+      router.push('/login');
+      return;
+    }
+
+    togglePurchase(product);
+  };
+
+  const handleWishlistClick = async (product: Product) => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+
+    const isInWishlist = wishlistProducts.some((item) => item.id === product.id);
+    setWishlistError('');
+
+    try {
+      const response = await authenticatedFetch(
+        isInWishlist
+          ? `http://localhost:8000/wishlist/${product.id}/`
+          : 'http://localhost:8000/wishlist/',
+        {
+          method: isInWishlist ? 'DELETE' : 'POST',
+          headers: isInWishlist ? undefined : { 'Content-Type': 'application/json' },
+          ...(isInWishlist ? {} : { body: JSON.stringify({ product_id: product.id }) }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error('Unable to update your wishlist.');
+      }
+
+      setWishlistProducts((current) =>
+        isInWishlist
+          ? current.filter((item) => item.id !== product.id)
+          : [...current, product],
+      );
+    } catch (wishlistUpdateError) {
+      setWishlistError(
+        wishlistUpdateError instanceof Error
+          ? wishlistUpdateError.message
+          : 'Unable to update your wishlist.',
+      );
+    }
+  };
+
+  return (
+    <main className="min-h-screen bg-gray-50 px-4 py-10 text-gray-900 sm:px-8">
+      <div className="mx-auto max-w-7xl">
+        <Link href="/home" className="text-sm font-medium text-gray-600 hover:text-black">
+          &larr; Back to home
+        </Link>
+
+        <header className="mb-8 mt-4">
+          <h1 className="text-3xl font-bold sm:text-4xl">All Products</h1>
+          <p className="mt-2 text-gray-600">Browse the latest from Streetwear.</p>
+          <p className="mt-2 text-sm text-gray-600">
+            <Link href="/wishlist" className="font-medium text-gray-800 hover:underline">
+              View wishlist ({wishlistProducts.length})
+            </Link>
+          </p>
+        </header>
+
+        {isLoading ? (
+          <p role="status" className="py-12 text-center text-gray-600">Loading products...</p>
+        ) : error ? (
+          <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">{error}</p>
+        ) : (
+          <>
+            {canShowProducts && hasDemoProducts && (
+              <p className="mb-5 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">
+                Store products and demo products are shown together.
+              </p>
+            )}
+            {wishlistError && (
+              <p role="alert" className="mb-5 rounded-lg bg-red-50 p-4 text-red-700">
+                {wishlistError}
+              </p>
+            )}
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {displayedProducts.map((product) => (
+                <article key={product.id} className="rounded-xl bg-white p-6 shadow-sm">
+                  {product.id < 0 && (
+                    <span className="mb-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-900">
+                      Demo
+                    </span>
+                  )}
+                  <h2 className="text-xl font-semibold">{product.name}</h2>
+                  <p className="mt-2 min-h-12 text-sm text-gray-600">{product.description}</p>
+                  <p className="mt-5 text-lg font-bold">${Number(product.price).toFixed(2)}</p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
+                  </p>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePurchaseClick(product)}
+                      disabled={product.stock <= 0}
+                      className="rounded-lg bg-black px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
+                    >
+                      {selectedProducts.some((item) => item.id === product.id)
+                        ? 'Remove from purchase'
+                        : 'Buy'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleWishlistClick(product)}
+                      aria-pressed={wishlistProducts.some((item) => item.id === product.id)}
+                      className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-100"
+                    >
+                      {wishlistProducts.some((item) => item.id === product.id)
+                        ? 'Remove from wishlist'
+                        : 'Add to wishlist'}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      {selectedProducts.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 border-t border-gray-200 bg-white/95 p-4 shadow-lg backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+            <p className="font-medium">
+              {selectedProducts.length} product{selectedProducts.length === 1 ? '' : 's'} selected
+            </p>
+            <button
+              type="button"
+              onClick={() => router.push('/payment')}
+              className="rounded-lg bg-amber-400 px-5 py-3 font-semibold text-black hover:bg-amber-300"
+            >
+              Proceed to payment
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

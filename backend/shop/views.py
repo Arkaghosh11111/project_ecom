@@ -1,0 +1,254 @@
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from django.contrib.auth import authenticate
+from django.contrib.auth.hashers import make_password, check_password
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.decorators import api_view
+
+from .demo_products import DEMO_PRODUCTS, DEMO_PRODUCTS_BY_ID
+from .models import CustomUser, Order, OrderItem, Product, WishlistItem
+from .serializers import ProductSerializer, RegisterSerializer, WishlistItemSerializer
+
+
+def _account_owner(user):
+    if isinstance(user, CustomUser):
+        return {"custom_user": user}
+    return {"django_user": user}
+
+
+def _product_snapshot(product_id, require_stock=False):
+    try:
+        product_id = int(product_id)
+    except (TypeError, ValueError):
+        raise ValueError("A valid product ID is required.")
+
+    if product_id < 0:
+        product_data = DEMO_PRODUCTS_BY_ID.get(product_id)
+        if product_data is None:
+            raise ValueError("The selected demo product does not exist.")
+        if require_stock and product_data["stock"] <= 0:
+            raise ValueError(f"{product_data['name']} is out of stock.")
+        return {
+            "product": None,
+            "product_id_snapshot": product_id,
+            "product_name": product_data["name"],
+            "description": product_data["description"],
+            "price": Decimal(product_data["price"]),
+            "stock": product_data["stock"],
+        }
+
+    try:
+        product = Product.objects.get(pk=product_id)
+    except Product.DoesNotExist:
+        raise ValueError("The selected product does not exist.")
+
+    if require_stock and product.stock <= 0:
+        raise ValueError(f"{product.name} is out of stock.")
+
+    return {
+        "product": product,
+        "product_id_snapshot": product.pk,
+        "product_name": product.name,
+        "description": product.description,
+        "price": product.price,
+        "stock": product.stock,
+    }
+
+
+@api_view(["GET"])
+def home(request):
+    return Response({"message": "Welcome to Home"})
+
+
+@api_view(["GET"])
+def products(request):
+    items = Product.objects.all().order_by("-created_at")
+    serializer = ProductSerializer(items, many=True)
+    return Response(list(serializer.data) + DEMO_PRODUCTS)
+
+
+class WishlistView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        items = WishlistItem.objects.filter(**_account_owner(request.user))
+        serializer = WishlistItemSerializer(items, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        try:
+            product = _product_snapshot(request.data.get("product_id"))
+        except ValueError as error:
+            return Response({"error": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+        item, created = WishlistItem.objects.get_or_create(
+            **_account_owner(request.user),
+            product_id_snapshot=product["product_id_snapshot"],
+            defaults=product,
+        )
+        return Response(
+            WishlistItemSerializer(item).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class WishlistItemView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, product_id):
+        try:
+            product_id = int(product_id)
+        except ValueError:
+            return Response(
+                {"error": "A valid product ID is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        deleted_count, _ = WishlistItem.objects.filter(
+            **_account_owner(request.user),
+            product_id_snapshot=product_id,
+        ).delete()
+        if not deleted_count:
+            return Response(
+                {"error": "Wishlist item not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class OrderView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        product_ids = request.data.get("product_ids")
+        if not isinstance(product_ids, list) or not product_ids:
+            return Response(
+                {"error": "Select at least one product to order."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(set(map(str, product_ids))) != len(product_ids):
+            return Response(
+                {"error": "A product can only be included once per order."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            products = [
+                _product_snapshot(product_id, require_stock=True)
+                for product_id in product_ids
+            ]
+        except ValueError as error:
+            return Response({"error": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+        total = sum((product["price"] for product in products), Decimal("0.00"))
+        with transaction.atomic():
+            order = Order.objects.create(
+                **_account_owner(request.user),
+                total=total,
+            )
+            OrderItem.objects.bulk_create([
+                OrderItem(
+                    order=order,
+                    product=product["product"],
+                    product_id_snapshot=product["product_id_snapshot"],
+                    product_name=product["product_name"],
+                    price=product["price"],
+                )
+                for product in products
+            ])
+
+        return Response(
+            {
+                "id": order.pk,
+                "total": str(order.total),
+                "payment_method": order.payment_method,
+                "status": order.status,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class RegisterView(APIView):
+    def post(self, request):
+        try:
+            serializer = RegisterSerializer(data=request.data)
+            if serializer.is_valid():
+                username = serializer.validated_data["username"]
+                first_name = serializer.validated_data["first_name"]
+                last_name = serializer.validated_data["last_name"]
+                email = serializer.validated_data["email"]
+                password = serializer.validated_data["password"]
+
+                # Check for duplicates
+                if CustomUser.objects.filter(username=username).exists():
+                    return Response({"error": "Username already exists"}, status=400)
+                if CustomUser.objects.filter(email=email).exists():
+                    return Response({"error": "Email already exists"}, status=400)
+
+                # Create user
+                user = CustomUser(
+                    username=username,
+                    first_name=first_name,
+                    last_name=last_name,
+                    email=email,
+                    password=make_password(password),
+                    is_verified=True
+                )
+                user.save()
+
+                return Response({"message": "User registered successfully"}, status=201)
+
+            return Response(serializer.errors, status=400)
+        
+        except IntegrityError as e:
+            return Response({"error": "Database error - user may already exist"}, status=400)
+        except Exception as e:
+            return Response({"error": f"Registration error: {str(e)}"}, status=500)
+
+
+class LoginView(APIView):
+    def post(self, request):
+        try:
+            username = request.data.get("username")
+            password = request.data.get("password")
+
+            if not username or not password:
+                return Response({"error": "Username and password required"}, status=400)
+
+            admin_user = authenticate(username=username, password=password)
+            if admin_user is not None:
+                refresh = RefreshToken.for_user(admin_user)
+                refresh["account_type"] = "django"
+                return Response({
+                    "refresh": str(refresh),
+                    "access": str(refresh.access_token),
+                    "first_name": admin_user.first_name,
+                    "last_name": admin_user.last_name,
+                })
+
+            user = CustomUser.objects.get(username=username)
+
+            if not user.is_verified:
+                return Response({"error": "User not verified."}, status=401)
+
+            if check_password(password, user.password):
+                refresh = RefreshToken.for_user(user)
+                refresh["account_type"] = "custom"
+                return Response({
+                    "refresh": str(refresh),
+                    "access": str(refresh.access_token),
+                    "first_name": user.first_name,
+                    "last_name": user.last_name,
+                })
+            return Response({"error": "Invalid username or password."}, status=401)
+
+        except CustomUser.DoesNotExist:
+                return Response({"error": "Invalid username or password."}, status=401)
+        except Exception as e:
+            return Response({"error": f"Login error: {str(e)}"}, status=500)
