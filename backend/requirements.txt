@@ -4,5 +4,6 @@ pytz
 mysqlclient  # or pymysql if you're using it
 python-decouple
 django-cors-headers>=4.9,<5.0
+whitenoise>=6.9,<7.0
 djangorestframework-simplejwt
 gunicorn
