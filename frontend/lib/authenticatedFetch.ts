@@ -1,4 +1,4 @@
-const apiBaseUrl = 'http://localhost:8000';
+import { apiUrl } from './apiUrl';
 
 type RefreshedTokens = {
   access?: string;
@@ -39,7 +39,7 @@ export async function authenticatedFetch(
     return response;
   }
 
-  const refreshResponse = await fetch(`${apiBaseUrl}/token/refresh/`, {
+  const refreshResponse = await fetch(apiUrl('/token/refresh/'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh: refreshToken }),
