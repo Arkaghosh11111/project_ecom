@@ -5,7 +5,7 @@ services:
     plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
-    startCommand: python manage.py migrate && gunicorn myproject.wsgi:application
+    startCommand: python manage.py migrate && python manage.py bootstrap_superuser && gunicorn myproject.wsgi:application
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.11
@@ -15,6 +15,12 @@ services:
         value: "false"
       - key: FRONTEND_HOST
         value: streetwear-frontend.onrender.com
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_EMAIL
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false
 
   - type: web
     name: streetwear-frontend

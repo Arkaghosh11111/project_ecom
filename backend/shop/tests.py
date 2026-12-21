@@ -1,9 +1,73 @@
+import os
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
+from django.core.management import call_command, CommandError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.test import APITestCase
 
 from .models import CustomUser, Order, Product, WishlistItem
+
+
+class RenderSuperuserBootstrapTests(APITestCase):
+    def test_creates_configured_superuser(self):
+        environment = {
+            "DJANGO_SUPERUSER_USERNAME": "render-admin",
+            "DJANGO_SUPERUSER_EMAIL": "render-admin@example.com",
+            "DJANGO_SUPERUSER_PASSWORD": "render-admin-password",
+        }
+
+        with patch.dict(os.environ, environment):
+            call_command("bootstrap_superuser")
+
+        user = get_user_model().objects.get(username="render-admin")
+        self.assertTrue(user.is_staff)
+        self.assertTrue(user.is_superuser)
+        self.assertTrue(user.check_password("render-admin-password"))
+
+    def test_skips_when_superuser_environment_is_unset(self):
+        environment = {
+            "DJANGO_SUPERUSER_USERNAME": "",
+            "DJANGO_SUPERUSER_EMAIL": "",
+            "DJANGO_SUPERUSER_PASSWORD": "",
+        }
+
+        with patch.dict(os.environ, environment):
+            call_command("bootstrap_superuser")
+
+        self.assertFalse(get_user_model().objects.filter(username="render-admin").exists())
+
+    def test_rejects_partial_superuser_environment(self):
+        environment = {
+            "DJANGO_SUPERUSER_USERNAME": "render-admin",
+            "DJANGO_SUPERUSER_EMAIL": "",
+            "DJANGO_SUPERUSER_PASSWORD": "",
+        }
+
+        with patch.dict(os.environ, environment):
+            with self.assertRaises(CommandError):
+                call_command("bootstrap_superuser")
+
+    def test_leaves_existing_superuser_password_unchanged(self):
+        user_model = get_user_model()
+        user_model.objects.create_superuser(
+            username="render-admin",
+            email="render-admin@example.com",
+            password="existing-password",
+        )
+        environment = {
+            "DJANGO_SUPERUSER_USERNAME": "render-admin",
+            "DJANGO_SUPERUSER_EMAIL": "render-admin@example.com",
+            "DJANGO_SUPERUSER_PASSWORD": "replacement-password",
+        }
+
+        with patch.dict(os.environ, environment):
+            call_command("bootstrap_superuser")
+
+        user = user_model.objects.get(username="render-admin")
+        self.assertTrue(user.check_password("existing-password"))
+        self.assertFalse(user.check_password("replacement-password"))
 
 
 class AdminUserLoginTests(APITestCase):
