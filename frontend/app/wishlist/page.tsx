@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authenticatedFetch } from '../../lib/authenticatedFetch';
+import { API_BASE_URL } from '../../lib/api';
 
 type Product = {
   id: number;
@@ -29,7 +30,7 @@ export default function WishlistPage() {
 
     const loadWishlist = async () => {
       try {
-        const response = await authenticatedFetch('http://localhost:8000/wishlist/');
+        const response = await authenticatedFetch(`${API_BASE_URL}/wishlist/`);
         if (!response.ok) {
           throw new Error('Unable to load your wishlist.');
         }
@@ -57,7 +58,7 @@ export default function WishlistPage() {
 
     setError('');
     try {
-      const response = await authenticatedFetch(`http://localhost:8000/wishlist/${productId}/`, {
+      const response = await authenticatedFetch(`${API_BASE_URL}/wishlist/${productId}/`, {
         method: 'DELETE',
       });
       if (!response.ok) {

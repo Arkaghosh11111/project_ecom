@@ -6,8 +6,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Secret settings
 SECRET_KEY = config("SECRET_KEY")
-DEBUG = config("DEBUG", cast=bool)
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "localhost:8000", "127.0.0.1:8000"]
+DEBUG = config("DEBUG", default=False, cast=bool)
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+if render_hostname := config("RENDER_EXTERNAL_HOSTNAME", default=""):
+    ALLOWED_HOSTS.append(render_hostname)
 
 # Installed apps
 INSTALLED_APPS = [
@@ -37,8 +39,7 @@ MIDDLEWARE = [
 ]
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://localhost:3001",
+    config("FRONTEND_URL", default="http://localhost:3000"),
 ]
 
 # MongoDB connection using MongoEngine
@@ -60,8 +61,8 @@ EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = "smtp.gmail.com"
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = config("EMAIL_HOST_USER")
-EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD")
+EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 
 # Static files
 STATIC_URL = "/static/"

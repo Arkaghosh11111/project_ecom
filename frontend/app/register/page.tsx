@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { API_BASE_URL } from '../../lib/api';
 
 export default function RegisterPage() {
   const [username, setUsername] = useState('');
@@ -14,7 +15,7 @@ export default function RegisterPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
 
-  const res = await fetch("http://localhost:8000/register/", {
+  const res = await fetch(`${API_BASE_URL}/register/`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
