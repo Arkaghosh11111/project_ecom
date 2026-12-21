@@ -14,10 +14,7 @@ services:
       - key: DEBUG
         value: "false"
       - key: FRONTEND_HOST
-        fromService:
-          type: web
-          name: streetwear-frontend
-          property: host
+        value: streetwear-frontend.onrender.com
 
   - type: web
     name: streetwear-frontend
@@ -28,7 +25,4 @@ services:
     startCommand: npm start
     envVars:
       - key: NEXT_PUBLIC_API_URL
-        fromService:
-          type: web
-          name: streetwear-backend
-          property: host
+        value: https://streetwear-backend-agjb.onrender.com
