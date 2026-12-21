@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../lib/authenticatedFetch';
+import { apiUrl } from '../../lib/apiUrl';
 
 type Product = {
   id: number;
@@ -48,7 +49,7 @@ export default function PaymentPage() {
     setIsSubmitting(true);
     setOrderError('');
     try {
-      const response = await authenticatedFetch('http://localhost:8000/orders/', {
+      const response = await authenticatedFetch(apiUrl('/orders/'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ product_ids: products.map((product) => product.id) }),
