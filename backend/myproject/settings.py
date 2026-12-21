@@ -38,9 +38,12 @@ MIDDLEWARE = [
     
 ]
 
-CORS_ALLOWED_ORIGINS = [
-    config("FRONTEND_URL", default="http://localhost:3000"),
-]
+frontend_host = config("FRONTEND_HOST", default="")
+CORS_ALLOWED_ORIGINS = (
+    [f"https://{frontend_host}"]
+    if frontend_host
+    else ["http://localhost:3000", "http://localhost:3001"]
+)
 
 # MongoDB connection using MongoEngine
 DATABASES = {

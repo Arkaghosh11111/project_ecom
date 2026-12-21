@@ -13,11 +13,11 @@ services:
         generateValue: true
       - key: DEBUG
         value: "false"
-      - key: FRONTEND_URL
+      - key: FRONTEND_HOST
         fromService:
           type: web
           name: streetwear-frontend
-          property: url
+          property: host
 
   - type: web
     name: streetwear-frontend
@@ -31,4 +31,4 @@ services:
         fromService:
           type: web
           name: streetwear-backend
-          property: url
+          property: host
