@@ -35,7 +35,7 @@ export default function LoginPage() {
         alert('Login successful!');
         router.push('/home');
       } else {
-        alert(data.detail || 'Login failed. Please check your credentials.');
+        alert(data.error || data.detail || 'Login failed. Please check your credentials.');
       }
     } catch (error) {
       console.error('Login error:', error);
