@@ -5,3 +5,4 @@ mysqlclient  # or pymysql if you're using it
 python-decouple
 django-cors-headers<4.0
 djangorestframework-simplejwt
+gunicorn
