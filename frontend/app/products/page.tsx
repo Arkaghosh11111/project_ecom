@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../lib/authenticatedFetch';
 import { API_BASE_URL } from '../../lib/api';
+import { formatCurrency } from '../../lib/currency';
 
 type Product = {
   id: number;
@@ -177,7 +178,7 @@ export default function ProductsPage() {
                   )}
                   <h2 className="text-xl font-semibold">{product.name}</h2>
                   <p className="mt-2 min-h-12 text-sm text-gray-600">{product.description}</p>
-                  <p className="mt-5 text-lg font-bold">${Number(product.price).toFixed(2)}</p>
+                  <p className="mt-5 text-lg font-bold">{formatCurrency(Number(product.price))}</p>
                   <p className="mt-1 text-sm text-gray-500">
                     {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
                   </p>

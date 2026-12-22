@@ -1,5 +1,9 @@
+import logging
 from decimal import Decimal
 
+import razorpay
+import requests
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import make_password, check_password
@@ -15,10 +19,46 @@ from .models import CustomUser, Order, OrderItem, Product, WishlistItem
 from .serializers import ProductSerializer, RegisterSerializer, WishlistItemSerializer
 
 
+logger = logging.getLogger(__name__)
+
+
 def _account_owner(user):
     if isinstance(user, CustomUser):
         return {"custom_user": user}
     return {"django_user": user}
+
+
+def _create_order(request, product_ids, payment_method, order_status):
+    if not isinstance(product_ids, list) or not product_ids:
+        raise ValueError("Select at least one product to order.")
+
+    if len(set(map(str, product_ids))) != len(product_ids):
+        raise ValueError("A product can only be included once per order.")
+
+    products = [
+        _product_snapshot(product_id, require_stock=True)
+        for product_id in product_ids
+    ]
+    total = sum((product["price"] for product in products), Decimal("0.00"))
+    with transaction.atomic():
+        order = Order.objects.create(
+            **_account_owner(request.user),
+            payment_method=payment_method,
+            status=order_status,
+            total=total,
+        )
+        OrderItem.objects.bulk_create([
+            OrderItem(
+                order=order,
+                product=product["product"],
+                product_id_snapshot=product["product_id_snapshot"],
+                product_name=product["product_name"],
+                price=product["price"],
+            )
+            for product in products
+        ])
+
+    return order
 
 
 def _product_snapshot(product_id, require_stock=False):
@@ -125,43 +165,15 @@ class OrderView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        product_ids = request.data.get("product_ids")
-        if not isinstance(product_ids, list) or not product_ids:
-            return Response(
-                {"error": "Select at least one product to order."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if len(set(map(str, product_ids))) != len(product_ids):
-            return Response(
-                {"error": "A product can only be included once per order."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         try:
-            products = [
-                _product_snapshot(product_id, require_stock=True)
-                for product_id in product_ids
-            ]
+            order = _create_order(
+                request,
+                request.data.get("product_ids"),
+                Order.PAYMENT_CASH_ON_DELIVERY,
+                Order.STATUS_PLACED,
+            )
         except ValueError as error:
             return Response({"error": str(error)}, status=status.HTTP_400_BAD_REQUEST)
-
-        total = sum((product["price"] for product in products), Decimal("0.00"))
-        with transaction.atomic():
-            order = Order.objects.create(
-                **_account_owner(request.user),
-                total=total,
-            )
-            OrderItem.objects.bulk_create([
-                OrderItem(
-                    order=order,
-                    product=product["product"],
-                    product_id_snapshot=product["product_id_snapshot"],
-                    product_name=product["product_name"],
-                    price=product["price"],
-                )
-                for product in products
-            ])
 
         return Response(
             {
@@ -171,6 +183,154 @@ class OrderView(APIView):
                 "status": order.status,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class RazorpayOrderView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
+            return Response(
+                {"error": "Razorpay payments are not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        try:
+            order = _create_order(
+                request,
+                request.data.get("product_ids"),
+                Order.PAYMENT_RAZORPAY,
+                Order.STATUS_PAYMENT_PENDING,
+            )
+        except ValueError as error:
+            return Response({"error": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+        client = razorpay.Client(
+            auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+        )
+        try:
+            gateway_order = client.order.create({
+                "amount": int(order.total * 100),
+                "currency": "INR",
+                "receipt": str(order.pk),
+            })
+        except (
+            razorpay.errors.BadRequestError,
+            razorpay.errors.GatewayError,
+            razorpay.errors.ServerError,
+            requests.exceptions.RequestException,
+        ):
+            logger.exception("Razorpay order creation failed for order %s", order.pk)
+            order.delete()
+            return Response(
+                {"error": "Unable to start Razorpay checkout. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        gateway_order_id = gateway_order.get("id") if isinstance(gateway_order, dict) else None
+        if not isinstance(gateway_order_id, str) or not gateway_order_id:
+            logger.error("Razorpay returned an invalid order for order %s", order.pk)
+            order.delete()
+            return Response(
+                {"error": "Unable to start Razorpay checkout. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        order.razorpay_order_id = gateway_order_id
+        order.save(update_fields=["razorpay_order_id"])
+        return Response(
+            {
+                "id": order.pk,
+                "total": str(order.total),
+                "amount": int(order.total * 100),
+                "currency": "INR",
+                "key_id": settings.RAZORPAY_KEY_ID,
+                "razorpay_order_id": gateway_order_id,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class RazorpayPaymentVerificationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
+            return Response(
+                {"error": "Razorpay payments are not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        order_id = request.data.get("order_id")
+        razorpay_order_id = request.data.get("razorpay_order_id")
+        razorpay_payment_id = request.data.get("razorpay_payment_id")
+        razorpay_signature = request.data.get("razorpay_signature")
+        if (
+            isinstance(order_id, bool)
+            or not isinstance(order_id, (int, str))
+            or not str(order_id).isdigit()
+            or not all(
+                isinstance(value, str) and value
+                for value in (
+                    razorpay_order_id,
+                    razorpay_payment_id,
+                    razorpay_signature,
+                )
+            )
+        ):
+            return Response(
+                {"error": "Payment verification details are invalid."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            with transaction.atomic():
+                order = Order.objects.select_for_update().get(
+                    pk=int(order_id),
+                    **_account_owner(request.user),
+                    payment_method=Order.PAYMENT_RAZORPAY,
+                    razorpay_order_id=razorpay_order_id,
+                )
+                if order.status == Order.STATUS_PAYMENT_PENDING:
+                    client = razorpay.Client(
+                        auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+                    )
+                    client.utility.verify_payment_signature({
+                        "razorpay_order_id": razorpay_order_id,
+                        "razorpay_payment_id": razorpay_payment_id,
+                        "razorpay_signature": razorpay_signature,
+                    })
+                    order.status = Order.STATUS_PLACED
+                    order.razorpay_payment_id = razorpay_payment_id
+                    order.save(update_fields=["status", "razorpay_payment_id"])
+                elif (
+                    order.status != Order.STATUS_PLACED
+                    or order.razorpay_payment_id != razorpay_payment_id
+                ):
+                    return Response(
+                        {"error": "Pending payment order not found."},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+        except Order.DoesNotExist:
+            return Response(
+                {"error": "Pending payment order not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except razorpay.errors.SignatureVerificationError:
+            return Response(
+                {"error": "Razorpay payment signature is invalid."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "id": order.pk,
+                "total": str(order.total),
+                "payment_method": order.payment_method,
+                "status": order.status,
+            },
+            status=status.HTTP_200_OK,
         )
 
 

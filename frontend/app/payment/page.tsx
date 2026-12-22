@@ -1,10 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import Script from 'next/script';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../lib/authenticatedFetch';
 import { API_BASE_URL } from '../../lib/api';
+import { formatCurrency } from '../../lib/currency';
+
+type PaymentMethod = 'razorpay' | 'cash_on_delivery';
 
 type Product = {
   id: number;
@@ -14,14 +18,62 @@ type Product = {
   stock: number;
 };
 
+type PendingVerification = {
+  order_id: number;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayResponse = Omit<PendingVerification, 'order_id'>;
+
+type RazorpayCheckoutOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  config: {
+    display: {
+      blocks: {
+        preferred: {
+          name: string;
+          instruments: { method: string }[];
+        };
+      };
+      sequence: string[];
+      preferences: { show_default_blocks: boolean };
+    };
+  };
+  handler: (response: RazorpayResponse) => void;
+  modal: { ondismiss: () => void };
+};
+
+type RazorpayCheckout = {
+  open: () => void;
+  on: (event: string, callback: (response: { error?: { description?: string } }) => void) => void;
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayCheckout;
+  }
+}
+
 export default function PaymentPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isOrderPlaced, setIsOrderPlaced] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGatewayLoaded, setIsGatewayLoaded] = useState(false);
+  const [gatewayLoadError, setGatewayLoadError] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('razorpay');
+  const [confirmedPaymentMethod, setConfirmedPaymentMethod] = useState<PaymentMethod | null>(null);
   const [orderError, setOrderError] = useState('');
   const [orderId, setOrderId] = useState<number | null>(null);
   const [confirmedTotal, setConfirmedTotal] = useState<number | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<PendingVerification | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -39,7 +91,7 @@ export default function PaymentPage() {
 
   const total = products.reduce((sum, product) => sum + Number(product.price), 0);
 
-  const placeOrder = async () => {
+  const placeCashOnDeliveryOrder = async () => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
       router.replace('/login');
@@ -62,6 +114,7 @@ export default function PaymentPage() {
       localStorage.removeItem('checkoutProducts');
       setOrderId(data.id);
       setConfirmedTotal(Number(data.total));
+      setConfirmedPaymentMethod('cash_on_delivery');
       setIsOrderPlaced(true);
     } catch (submitError) {
       setOrderError(
@@ -72,8 +125,116 @@ export default function PaymentPage() {
     }
   };
 
+  const verifyPayment = async (payment: PendingVerification) => {
+    setIsSubmitting(true);
+    setOrderError('');
+    try {
+      const response = await authenticatedFetch(`${API_BASE_URL}/payments/razorpay/verify/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payment),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to confirm your payment.');
+      }
+
+      localStorage.removeItem('checkoutProducts');
+      setOrderId(data.id);
+      setConfirmedTotal(Number(data.total));
+      setConfirmedPaymentMethod('razorpay');
+      setPendingVerification(null);
+      setIsOrderPlaced(true);
+    } catch (verificationError) {
+      setOrderError(
+        `${verificationError instanceof Error ? verificationError.message : 'Unable to confirm your payment.'} Retry confirmation; do not start another payment.`,
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const startRazorpayPayment = async () => {
+    if (pendingVerification) {
+      await verifyPayment(pendingVerification);
+      return;
+    }
+
+    if (!window.Razorpay) {
+      setOrderError('Razorpay checkout is not available. Refresh the page and try again.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setOrderError('');
+    try {
+      const response = await authenticatedFetch(`${API_BASE_URL}/payments/razorpay/orders/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ product_ids: products.map((product) => product.id) }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to start your payment.');
+      }
+
+      const checkout = new window.Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: data.currency,
+        name: 'Streetwear',
+        description: `Order #${data.id}`,
+        order_id: data.razorpay_order_id,
+        config: {
+          display: {
+            blocks: {
+              preferred: {
+                name: 'Pay using UPI, Netbanking or Card',
+                instruments: [
+                  { method: 'upi' },
+                  { method: 'netbanking' },
+                  { method: 'card' },
+                ],
+              },
+            },
+            sequence: ['block.preferred'],
+            preferences: { show_default_blocks: false },
+          },
+        },
+        handler: (gatewayResponse) => {
+          void verifyPayment({ order_id: data.id, ...gatewayResponse });
+        },
+        modal: { ondismiss: () => setIsSubmitting(false) },
+      });
+      checkout.on('payment.failed', (failure) => {
+        setOrderError(failure.error?.description || 'Payment failed. Please try again.');
+        setIsSubmitting(false);
+      });
+      checkout.open();
+    } catch (paymentError) {
+      setOrderError(
+        paymentError instanceof Error ? paymentError.message : 'Unable to start your payment.',
+      );
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCheckout = () => {
+    if (paymentMethod === 'cash_on_delivery') {
+      void placeCashOnDeliveryOrder();
+    } else {
+      void startRazorpayPayment();
+    }
+  };
+
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-10 text-gray-900 sm:px-8">
+      <Script
+        src="https://checkout.razorpay.com/v1/checkout.js"
+        strategy="afterInteractive"
+        onLoad={() => setIsGatewayLoaded(true)}
+        onError={() => setGatewayLoadError('Unable to load Razorpay checkout. Please refresh and try again.')}
+      />
       <div className="mx-auto max-w-3xl">
         <Link href="/products" className="text-sm font-medium text-gray-600 hover:text-black">
           &larr; Back to products
@@ -94,10 +255,14 @@ export default function PaymentPage() {
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-2xl text-green-700">
               &#10003;
             </div>
-            <h2 className="text-xl font-semibold">Cash on Delivery</h2>
+            <h2 className="text-xl font-semibold">
+              {confirmedPaymentMethod === 'razorpay' ? 'Payment successful' : 'Cash on Delivery'}
+            </h2>
             <p className="mt-2 text-gray-600">
               {orderId !== null && `Order #${orderId} - `}
-              Pay {(confirmedTotal ?? total).toFixed(2)} in cash when your order arrives.
+              {confirmedPaymentMethod === 'razorpay'
+                ? `Paid ${formatCurrency(confirmedTotal ?? total)} with Razorpay.`
+                : `Pay ${formatCurrency(confirmedTotal ?? total)} in cash when your order arrives.`}
             </p>
             <p className="mt-2 text-gray-600">Your products will be delivered soon.</p>
             <Link
@@ -128,37 +293,68 @@ export default function PaymentPage() {
                     <p className="mt-1 text-sm text-gray-600">{product.description}</p>
                   </div>
                   <span className="whitespace-nowrap font-semibold">
-                    ${Number(product.price).toFixed(2)}
+                    {formatCurrency(Number(product.price))}
                   </span>
                 </li>
               ))}
             </ul>
             <div className="mt-4 flex justify-between border-t border-gray-200 pt-4 text-lg font-bold">
               <span>Total</span>
-              <span>${total.toFixed(2)}</span>
+              <span>{formatCurrency(total)}</span>
             </div>
             <div className="mt-6 rounded-lg border border-gray-200 p-4">
               <p className="font-semibold">Payment method</p>
-              <p className="mt-2 text-gray-700">Cash on Delivery</p>
-              <p className="mt-1 text-sm text-gray-600">
-                Pay in cash when your order arrives.
-              </p>
+              <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+                <button
+                  type="button"
+                  aria-pressed={paymentMethod === 'razorpay'}
+                  disabled={isSubmitting || pendingVerification !== null}
+                  onClick={() => setPaymentMethod('razorpay')}
+                  className={`rounded-lg border px-4 py-3 text-left ${paymentMethod === 'razorpay' ? 'border-black bg-gray-100' : 'border-gray-300'}`}
+                >
+                  <span className="block font-medium">Razorpay</span>
+                  <span className="mt-1 block text-sm text-gray-600">Pay securely online in INR</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={paymentMethod === 'cash_on_delivery'}
+                  disabled={isSubmitting || pendingVerification !== null}
+                  onClick={() => setPaymentMethod('cash_on_delivery')}
+                  className={`rounded-lg border px-4 py-3 text-left ${paymentMethod === 'cash_on_delivery' ? 'border-black bg-gray-100' : 'border-gray-300'}`}
+                >
+                  <span className="block font-medium">Cash on Delivery</span>
+                  <span className="mt-1 block text-sm text-gray-600">Pay when your order arrives</span>
+                </button>
+              </div>
             </div>
             <button
               type="button"
-              onClick={placeOrder}
-              disabled={isSubmitting}
+              onClick={handleCheckout}
+              disabled={isSubmitting || (paymentMethod === 'razorpay' && !isGatewayLoaded)}
               className="mt-6 w-full rounded-lg bg-amber-400 px-5 py-3 font-semibold text-black hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60"
             >
-              {isSubmitting ? 'Placing order...' : 'Place order'}
+              {isSubmitting
+                ? pendingVerification
+                  ? 'Confirming payment...'
+                  : 'Opening checkout...'
+                : pendingVerification
+                  ? 'Retry payment confirmation'
+                  : paymentMethod === 'razorpay'
+                    ? 'Pay securely with Razorpay'
+                    : 'Place order'}
             </button>
+            {gatewayLoadError && paymentMethod === 'razorpay' && (
+              <p role="alert" className="mt-3 text-center text-sm text-red-700">
+                {gatewayLoadError}
+              </p>
+            )}
             {orderError && (
               <p role="alert" className="mt-3 text-center text-sm text-red-700">
                 {orderError}
               </p>
             )}
             <p className="mt-3 text-center text-sm text-gray-500">
-              Demo checkout only. The order is recorded, but no payment is processed.
+              Payments are securely processed by Razorpay. Prices are charged in INR.
             </p>
           </section>
         )}

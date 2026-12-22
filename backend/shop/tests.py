@@ -4,8 +4,11 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
 from django.core.management import call_command, CommandError
+from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.test import APITestCase
+
+import razorpay
 
 from .models import CustomUser, Order, Product, WishlistItem
 
@@ -254,3 +257,124 @@ class PerAccountStoreTests(APITestCase):
         order = Order.objects.get()
         self.assertEqual(order.django_user_id, self.first_user.id)
         self.assertEqual(order.items.count(), 2)
+
+
+class RazorpayPaymentTests(APITestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.first_user = user_model.objects.create_user(
+            username="razorpay-customer",
+            password="razorpay-password-123",
+        )
+        self.product = Product.objects.create(
+            name="Razorpay Product",
+            description="A product used for Razorpay checkout tests.",
+            price="42.50",
+            stock=3,
+        )
+
+    def authenticate_as(self, user):
+        refresh = RefreshToken.for_user(user)
+        refresh["account_type"] = "django"
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {refresh.access_token}",
+        )
+
+    @override_settings(RAZORPAY_KEY_ID="rzp_test_key", RAZORPAY_KEY_SECRET="test-secret")
+    @patch("shop.views.razorpay.Client")
+    def test_creates_razorpay_order_using_server_side_total(self, razorpay_client):
+        self.authenticate_as(self.first_user)
+        razorpay_client.return_value.order.create.return_value = {"id": "order_gateway_123"}
+
+        response = self.client.post(
+            "/payments/razorpay/orders/",
+            {"product_ids": [self.product.id], "amount": 1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["total"], "42.50")
+        self.assertEqual(response.data["amount"], 4250)
+        razorpay_client.return_value.order.create.assert_called_once_with({
+            "amount": 4250,
+            "currency": "INR",
+            "receipt": str(response.data["id"]),
+        })
+        order = Order.objects.get(pk=response.data["id"])
+        self.assertEqual(order.status, Order.STATUS_PAYMENT_PENDING)
+        self.assertEqual(order.razorpay_order_id, "order_gateway_123")
+
+    @override_settings(RAZORPAY_KEY_ID="rzp_test_key", RAZORPAY_KEY_SECRET="test-secret")
+    @patch("shop.views.razorpay.Client")
+    def test_verified_payment_confirms_order(self, razorpay_client):
+        self.authenticate_as(self.first_user)
+        razorpay_client.return_value.order.create.return_value = {"id": "order_gateway_123"}
+        create_response = self.client.post(
+            "/payments/razorpay/orders/",
+            {"product_ids": [self.product.id]},
+            format="json",
+        )
+
+        response = self.client.post(
+            "/payments/razorpay/verify/",
+            {
+                "order_id": create_response.data["id"],
+                "razorpay_order_id": "order_gateway_123",
+                "razorpay_payment_id": "pay_gateway_123",
+                "razorpay_signature": "verified-signature",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["status"], Order.STATUS_PLACED)
+        order = Order.objects.get(pk=create_response.data["id"])
+        self.assertEqual(order.razorpay_payment_id, "pay_gateway_123")
+        verification_data = {
+            "order_id": create_response.data["id"],
+            "razorpay_order_id": "order_gateway_123",
+            "razorpay_payment_id": "pay_gateway_123",
+            "razorpay_signature": "verified-signature",
+        }
+        retry_response = self.client.post(
+            "/payments/razorpay/verify/",
+            verification_data,
+            format="json",
+        )
+
+        self.assertEqual(retry_response.status_code, 200, retry_response.data)
+        razorpay_client.return_value.utility.verify_payment_signature.assert_called_once_with({
+            "razorpay_order_id": "order_gateway_123",
+            "razorpay_payment_id": "pay_gateway_123",
+            "razorpay_signature": "verified-signature",
+        })
+
+    @override_settings(RAZORPAY_KEY_ID="rzp_test_key", RAZORPAY_KEY_SECRET="test-secret")
+    @patch("shop.views.razorpay.Client")
+    def test_invalid_signature_does_not_confirm_order(self, razorpay_client):
+        self.authenticate_as(self.first_user)
+        razorpay_client.return_value.order.create.return_value = {"id": "order_gateway_123"}
+        create_response = self.client.post(
+            "/payments/razorpay/orders/",
+            {"product_ids": [self.product.id]},
+            format="json",
+        )
+        razorpay_client.return_value.utility.verify_payment_signature.side_effect = (
+            razorpay.errors.SignatureVerificationError("Invalid signature")
+        )
+
+        response = self.client.post(
+            "/payments/razorpay/verify/",
+            {
+                "order_id": create_response.data["id"],
+                "razorpay_order_id": "order_gateway_123",
+                "razorpay_payment_id": "pay_gateway_123",
+                "razorpay_signature": "invalid-signature",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        order = Order.objects.get(pk=create_response.data["id"])
+        self.assertEqual(order.status, Order.STATUS_PAYMENT_PENDING)
+        self.assertIsNone(order.razorpay_payment_id)

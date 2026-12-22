@@ -101,6 +101,8 @@ class WishlistItem(models.Model):
 
 class Order(models.Model):
     PAYMENT_CASH_ON_DELIVERY = "cash_on_delivery"
+    PAYMENT_RAZORPAY = "razorpay"
+    STATUS_PAYMENT_PENDING = "payment_pending"
     STATUS_PLACED = "placed"
 
     django_user = models.ForeignKey(
@@ -122,6 +124,18 @@ class Order(models.Model):
         default=PAYMENT_CASH_ON_DELIVERY,
     )
     status = models.CharField(max_length=16, default=STATUS_PLACED)
+    razorpay_order_id = models.CharField(
+        max_length=64,
+        blank=True,
+        null=True,
+        unique=True,
+    )
+    razorpay_payment_id = models.CharField(
+        max_length=64,
+        blank=True,
+        null=True,
+        unique=True,
+    )
     total = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
     created_at = models.DateTimeField(auto_now_add=True)
 

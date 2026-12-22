@@ -7,3 +7,4 @@ django-cors-headers>=4.9,<5.0
 whitenoise>=6.9,<7.0
 djangorestframework-simplejwt
 gunicorn
+razorpay>=1.4,<2.0
