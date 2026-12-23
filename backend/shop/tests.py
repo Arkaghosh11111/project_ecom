@@ -168,6 +168,16 @@ class PerAccountStoreTests(APITestCase):
             price="42.50",
             stock=3,
         )
+        self.shipping_address = {
+            "shipping_full_name": "Test Customer",
+            "shipping_phone": "9876543210",
+            "shipping_address_line1": "10 Test Street",
+            "shipping_address_line2": "Apartment 2",
+            "shipping_city": "Mumbai",
+            "shipping_state": "Maharashtra",
+            "shipping_postal_code": "400001",
+            "shipping_country": "India",
+        }
 
     def authenticate_as(self, user):
         refresh = RefreshToken.for_user(user)
@@ -293,7 +303,10 @@ class PerAccountStoreTests(APITestCase):
         self.authenticate_as(self.first_user)
         response = self.client.post(
             "/orders/",
-            {"product_ids": [self.product.id, -1]},
+            {
+                "product_ids": [self.product.id, -1],
+                "shipping_address": self.shipping_address,
+            },
             format="json",
         )
 
@@ -303,6 +316,21 @@ class PerAccountStoreTests(APITestCase):
         order = Order.objects.get()
         self.assertEqual(order.django_user_id, self.first_user.id)
         self.assertEqual(order.items.count(), 2)
+        self.assertEqual(order.shipping_full_name, "Test Customer")
+        self.assertEqual(order.shipping_address_line1, "10 Test Street")
+        self.assertEqual(order.shipping_city, "Mumbai")
+        self.assertEqual(order.shipping_postal_code, "400001")
+
+    def test_order_requires_delivery_address(self):
+        self.authenticate_as(self.first_user)
+        response = self.client.post(
+            "/orders/",
+            {"product_ids": [self.product.id]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Order.objects.exists())
 
     def test_order_saves_selected_product_size(self):
         self.authenticate_as(self.first_user)
@@ -311,6 +339,7 @@ class PerAccountStoreTests(APITestCase):
             {
                 "product_ids": [self.product.id],
                 "product_sizes": {str(self.product.id): "M"},
+                "shipping_address": self.shipping_address,
             },
             format="json",
         )
@@ -325,6 +354,7 @@ class PerAccountStoreTests(APITestCase):
             {
                 "product_ids": [self.product.id],
                 "product_sizes": {str(self.product.id): "XXXL"},
+                "shipping_address": self.shipping_address,
             },
             format="json",
         )
@@ -346,6 +376,15 @@ class RazorpayPaymentTests(APITestCase):
             price="42.50",
             stock=3,
         )
+        self.shipping_address = {
+            "shipping_full_name": "Test Customer",
+            "shipping_phone": "9876543210",
+            "shipping_address_line1": "10 Test Street",
+            "shipping_city": "Mumbai",
+            "shipping_state": "Maharashtra",
+            "shipping_postal_code": "400001",
+            "shipping_country": "India",
+        }
 
     def authenticate_as(self, user):
         refresh = RefreshToken.for_user(user)
@@ -362,7 +401,11 @@ class RazorpayPaymentTests(APITestCase):
 
         response = self.client.post(
             "/payments/razorpay/orders/",
-            {"product_ids": [self.product.id], "amount": 1},
+            {
+                "product_ids": [self.product.id],
+                "shipping_address": self.shipping_address,
+                "amount": 1,
+            },
             format="json",
         )
 
@@ -377,6 +420,7 @@ class RazorpayPaymentTests(APITestCase):
         order = Order.objects.get(pk=response.data["id"])
         self.assertEqual(order.status, Order.STATUS_PAYMENT_PENDING)
         self.assertEqual(order.razorpay_order_id, "order_gateway_123")
+        self.assertEqual(order.shipping_city, "Mumbai")
 
     @override_settings(RAZORPAY_KEY_ID="rzp_test_key", RAZORPAY_KEY_SECRET="test-secret")
     @patch("shop.views.razorpay.Client")
@@ -385,7 +429,10 @@ class RazorpayPaymentTests(APITestCase):
         razorpay_client.return_value.order.create.return_value = {"id": "order_gateway_123"}
         create_response = self.client.post(
             "/payments/razorpay/orders/",
-            {"product_ids": [self.product.id]},
+            {
+                "product_ids": [self.product.id],
+                "shipping_address": self.shipping_address,
+            },
             format="json",
         )
 
@@ -430,7 +477,10 @@ class RazorpayPaymentTests(APITestCase):
         razorpay_client.return_value.order.create.return_value = {"id": "order_gateway_123"}
         create_response = self.client.post(
             "/payments/razorpay/orders/",
-            {"product_ids": [self.product.id]},
+            {
+                "product_ids": [self.product.id],
+                "shipping_address": self.shipping_address,
+            },
             format="json",
         )
         razorpay_client.return_value.utility.verify_payment_signature.side_effect = (

@@ -16,7 +16,12 @@ from rest_framework.decorators import api_view
 
 from .demo_products import DEMO_PRODUCTS, DEMO_PRODUCTS_BY_ID
 from .models import CustomUser, Order, OrderItem, Product, WishlistItem
-from .serializers import ProductSerializer, RegisterSerializer, WishlistItemSerializer
+from .serializers import (
+    ProductSerializer,
+    RegisterSerializer,
+    ShippingAddressSerializer,
+    WishlistItemSerializer,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -28,7 +33,14 @@ def _account_owner(user):
     return {"django_user": user}
 
 
-def _create_order(request, product_ids, product_sizes, payment_method, order_status):
+def _create_order(
+    request,
+    product_ids,
+    product_sizes,
+    shipping_address,
+    payment_method,
+    order_status,
+):
     if not isinstance(product_ids, list) or not product_ids:
         raise ValueError("Select at least one product to order.")
 
@@ -49,6 +61,7 @@ def _create_order(request, product_ids, product_sizes, payment_method, order_sta
     with transaction.atomic():
         order = Order.objects.create(
             **_account_owner(request.user),
+            **shipping_address,
             payment_method=payment_method,
             status=order_status,
             total=total,
@@ -66,6 +79,12 @@ def _create_order(request, product_ids, product_sizes, payment_method, order_sta
         ])
 
     return order
+
+
+def _validated_shipping_address(data):
+    serializer = ShippingAddressSerializer(data=data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
 
 
 def _product_snapshot(product_id, require_stock=False, selected_size=""):
@@ -183,11 +202,15 @@ class OrderView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        shipping_address = _validated_shipping_address(
+            request.data.get("shipping_address"),
+        )
         try:
             order = _create_order(
                 request,
                 request.data.get("product_ids"),
                 request.data.get("product_sizes", {}),
+                shipping_address,
                 Order.PAYMENT_CASH_ON_DELIVERY,
                 Order.STATUS_PLACED,
             )
@@ -215,11 +238,15 @@ class RazorpayOrderView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        shipping_address = _validated_shipping_address(
+            request.data.get("shipping_address"),
+        )
         try:
             order = _create_order(
                 request,
                 request.data.get("product_ids"),
                 request.data.get("product_sizes", {}),
+                shipping_address,
                 Order.PAYMENT_RAZORPAY,
                 Order.STATUS_PAYMENT_PENDING,
             )

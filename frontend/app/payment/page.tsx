@@ -3,12 +3,23 @@
 import Link from 'next/link';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../lib/authenticatedFetch';
 import { API_BASE_URL } from '../../lib/api';
 import { formatCurrency } from '../../lib/currency';
 
 type PaymentMethod = 'razorpay' | 'cash_on_delivery';
+
+type ShippingAddress = {
+  shipping_full_name: string;
+  shipping_phone: string;
+  shipping_address_line1: string;
+  shipping_address_line2: string;
+  shipping_city: string;
+  shipping_state: string;
+  shipping_postal_code: string;
+  shipping_country: string;
+};
 
 type Product = {
   id: number;
@@ -70,6 +81,16 @@ export default function PaymentPage() {
   const [isGatewayLoaded, setIsGatewayLoaded] = useState(false);
   const [gatewayLoadError, setGatewayLoadError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('razorpay');
+  const [shippingAddress, setShippingAddress] = useState<ShippingAddress>({
+    shipping_full_name: '',
+    shipping_phone: '',
+    shipping_address_line1: '',
+    shipping_address_line2: '',
+    shipping_city: '',
+    shipping_state: '',
+    shipping_postal_code: '',
+    shipping_country: 'India',
+  });
   const [confirmedPaymentMethod, setConfirmedPaymentMethod] = useState<PaymentMethod | null>(null);
   const [orderError, setOrderError] = useState('');
   const [orderId, setOrderId] = useState<number | null>(null);
@@ -92,6 +113,10 @@ export default function PaymentPage() {
 
   const total = products.reduce((sum, product) => sum + Number(product.price), 0);
 
+  const updateShippingAddress = (field: keyof ShippingAddress, value: string) => {
+    setShippingAddress((current) => ({ ...current, [field]: value }));
+  };
+
   const placeCashOnDeliveryOrder = async () => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
@@ -110,6 +135,7 @@ export default function PaymentPage() {
           product_sizes: Object.fromEntries(
             products.map((product) => [product.id, product.selectedSize ?? '']),
           ),
+          shipping_address: shippingAddress,
         }),
       });
       const data = await response.json();
@@ -182,6 +208,7 @@ export default function PaymentPage() {
           product_sizes: Object.fromEntries(
             products.map((product) => [product.id, product.selectedSize ?? '']),
           ),
+          shipping_address: shippingAddress,
         }),
       });
       const data = await response.json();
@@ -230,7 +257,8 @@ export default function PaymentPage() {
     }
   };
 
-  const handleCheckout = () => {
+  const handleCheckout = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (paymentMethod === 'cash_on_delivery') {
       void placeCashOnDeliveryOrder();
     } else {
@@ -275,6 +303,19 @@ export default function PaymentPage() {
                 ? `Paid ${formatCurrency(confirmedTotal ?? total)} with Razorpay.`
                 : `Pay ${formatCurrency(confirmedTotal ?? total)} in cash when your order arrives.`}
             </p>
+            <div className="mt-4 text-sm text-gray-600">
+              <p className="font-semibold text-gray-900">Delivery address</p>
+              <p>{shippingAddress.shipping_full_name} · {shippingAddress.shipping_phone}</p>
+              <p>{shippingAddress.shipping_address_line1}</p>
+              {shippingAddress.shipping_address_line2 && (
+                <p>{shippingAddress.shipping_address_line2}</p>
+              )}
+              <p>
+                {shippingAddress.shipping_city}, {shippingAddress.shipping_state}{' '}
+                {shippingAddress.shipping_postal_code}
+              </p>
+              <p>{shippingAddress.shipping_country}</p>
+            </div>
             <p className="mt-2 text-gray-600">Your products will be delivered soon.</p>
             <Link
               href="/home"
@@ -294,7 +335,7 @@ export default function PaymentPage() {
             </Link>
           </div>
         ) : (
-          <section className="rounded-xl bg-white p-6 shadow-sm">
+          <form onSubmit={handleCheckout} className="rounded-xl bg-white p-6 shadow-sm">
             <h2 className="mb-4 text-xl font-semibold">Order summary</h2>
             <ul className="divide-y divide-gray-200">
               {products.map((product) => (
@@ -316,6 +357,107 @@ export default function PaymentPage() {
               <span>Total</span>
               <span>{formatCurrency(total)}</span>
             </div>
+            <fieldset className="mt-6 rounded-lg border border-gray-200 p-4">
+              <legend className="px-1 font-semibold">Delivery address</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-gray-700">
+                  Full name
+                  <input
+                    required
+                    autoComplete="name"
+                    value={shippingAddress.shipping_full_name}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_full_name', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700">
+                  Phone number
+                  <input
+                    required
+                    type="tel"
+                    autoComplete="tel"
+                    value={shippingAddress.shipping_phone}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_phone', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700 sm:col-span-2">
+                  Address
+                  <input
+                    required
+                    autoComplete="address-line1"
+                    value={shippingAddress.shipping_address_line1}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_address_line1', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700 sm:col-span-2">
+                  Apartment, suite, etc. (optional)
+                  <input
+                    autoComplete="address-line2"
+                    value={shippingAddress.shipping_address_line2}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_address_line2', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700">
+                  City
+                  <input
+                    required
+                    autoComplete="address-level2"
+                    value={shippingAddress.shipping_city}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_city', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700">
+                  State
+                  <input
+                    required
+                    autoComplete="address-level1"
+                    value={shippingAddress.shipping_state}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_state', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700">
+                  Postal code
+                  <input
+                    required
+                    autoComplete="postal-code"
+                    value={shippingAddress.shipping_postal_code}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_postal_code', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm font-medium text-gray-700">
+                  Country
+                  <input
+                    required
+                    autoComplete="country-name"
+                    value={shippingAddress.shipping_country}
+                    onChange={(event) =>
+                      updateShippingAddress('shipping_country', event.target.value)
+                    }
+                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2"
+                  />
+                </label>
+              </div>
+            </fieldset>
             <div className="mt-6 rounded-lg border border-gray-200 p-4">
               <p className="font-semibold">Payment method</p>
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
@@ -342,8 +484,7 @@ export default function PaymentPage() {
               </div>
             </div>
             <button
-              type="button"
-              onClick={handleCheckout}
+              type="submit"
               disabled={isSubmitting || (paymentMethod === 'razorpay' && !isGatewayLoaded)}
               className="mt-6 w-full rounded-lg bg-amber-400 px-5 py-3 font-semibold text-black hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60"
             >
@@ -370,7 +511,7 @@ export default function PaymentPage() {
             <p className="mt-3 text-center text-sm text-gray-500">
               Payments are securely processed by Razorpay. Prices are charged in INR.
             </p>
-          </section>
+          </form>
         )}
       </div>
     </main>
