@@ -9,3 +9,7 @@ Checkout charges are created in INR from server-side product prices. Apply the D
 ```bash
 python manage.py migrate
 ```
+
+## Product images and sizes
+
+Create products in Django admin at `/admin/`. A product can use an external image URL, an uploaded image file, or both (the uploaded file is displayed when present). Uploaded files are stored under `MEDIA_ROOT`. Add available sizes as a comma-separated list, such as `XS, S, M, L, XL`; customers choose a size before adding the product to checkout. The Render free service uses ephemeral storage, so use an external image URL or configure persistent storage if uploaded images must survive a redeploy.

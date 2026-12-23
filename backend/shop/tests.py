@@ -1,16 +1,20 @@
+import io
 import os
+import tempfile
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command, CommandError
 from django.test import override_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.test import APITestCase
+from PIL import Image
 
 import razorpay
 
-from .models import CustomUser, Order, Product, WishlistItem
+from .models import CustomUser, Order, OrderItem, Product, WishlistItem
 
 
 class RenderSuperuserBootstrapTests(APITestCase):
@@ -243,6 +247,40 @@ class PerAccountStoreTests(APITestCase):
 
         self.assertEqual(wishlist_response.status_code, 200, wishlist_response.data)
 
+    def test_product_listing_includes_image_url_and_available_sizes(self):
+        response = self.client.get("/products/")
+
+        self.assertEqual(response.status_code, 200)
+        product_data = next(item for item in response.data if item["id"] == self.product.id)
+        self.assertEqual(product_data["image_url"], "")
+        self.assertEqual(product_data["sizes"], ["XS", "S", "M", "L", "XL", "XXL"])
+
+    def test_uploaded_webp_product_image_is_available_when_debug_is_disabled(self):
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (1, 1), color="red").save(image_buffer, format="WEBP")
+
+        with tempfile.TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root, DEBUG=False):
+                product = Product.objects.create(
+                    name="WebP Product",
+                    description="A product with a WebP image.",
+                    price="10.00",
+                    stock=1,
+                    image=SimpleUploadedFile(
+                        "product.webp",
+                        image_buffer.getvalue(),
+                        content_type="image/webp",
+                    ),
+                )
+
+                response = self.client.get(product.image.url)
+                try:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response["Content-Type"], "image/webp")
+                finally:
+                    response.close()
+
+
     def test_confirmed_order_is_saved_for_the_account(self):
         self.authenticate_as(self.first_user)
         response = self.client.post(
@@ -257,6 +295,34 @@ class PerAccountStoreTests(APITestCase):
         order = Order.objects.get()
         self.assertEqual(order.django_user_id, self.first_user.id)
         self.assertEqual(order.items.count(), 2)
+
+    def test_order_saves_selected_product_size(self):
+        self.authenticate_as(self.first_user)
+        response = self.client.post(
+            "/orders/",
+            {
+                "product_ids": [self.product.id],
+                "product_sizes": {str(self.product.id): "M"},
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(OrderItem.objects.get().size, "M")
+
+    def test_order_rejects_unavailable_product_size(self):
+        self.authenticate_as(self.first_user)
+        response = self.client.post(
+            "/orders/",
+            {
+                "product_ids": [self.product.id],
+                "product_sizes": {str(self.product.id): "XXXL"},
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Order.objects.exists())
 
 
 class RazorpayPaymentTests(APITestCase):

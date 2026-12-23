@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../../lib/authenticatedFetch';
@@ -13,12 +14,16 @@ type Product = {
   description: string;
   price: string;
   stock: number;
+  image_url?: string;
+  sizes: string[];
+  selectedSize?: string;
 };
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedProducts, setSelectedProducts] = useState<Product[]>([]);
   const [wishlistProducts, setWishlistProducts] = useState<Product[]>([]);
+  const [selectedSizes, setSelectedSizes] = useState<Record<number, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [wishlistError, setWishlistError] = useState('');
@@ -41,6 +46,11 @@ export default function ProductsPage() {
 
         const data: Product[] = await response.json();
         setProducts(data);
+        setSelectedSizes(
+          Object.fromEntries(
+            data.map((product) => [product.id, product.sizes[0] ?? '']),
+          ),
+        );
       } catch (loadError) {
         setError(
           loadError instanceof Error
@@ -79,9 +89,10 @@ export default function ProductsPage() {
   }, []);
 
   const togglePurchase = (product: Product) => {
+    const productWithSize = { ...product, selectedSize: selectedSizes[product.id] ?? '' };
     const nextProducts = selectedProducts.some((item) => item.id === product.id)
       ? selectedProducts.filter((item) => item.id !== product.id)
-      : [...selectedProducts, product];
+      : [...selectedProducts, productWithSize];
 
     setSelectedProducts(nextProducts);
     localStorage.setItem('checkoutProducts', JSON.stringify(nextProducts));
@@ -176,8 +187,44 @@ export default function ProductsPage() {
                       Demo
                     </span>
                   )}
+                  {product.image_url ? (
+                    <Image
+                      src={product.image_url}
+                      alt={product.name}
+                      width={640}
+                      height={480}
+                      unoptimized
+                      className="mb-4 aspect-[4/3] w-full rounded-lg object-cover"
+                    />
+                  ) : (
+                    <div
+                      aria-label={`No image available for ${product.name}`}
+                      className="mb-4 flex aspect-[4/3] items-center justify-center rounded-lg bg-gray-100 text-sm text-gray-500"
+                    >
+                      No image
+                    </div>
+                  )}
                   <h2 className="text-xl font-semibold">{product.name}</h2>
                   <p className="mt-2 min-h-12 text-sm text-gray-600">{product.description}</p>
+                  {product.sizes.length > 0 && (
+                    <label className="mt-4 block text-sm font-medium text-gray-700">
+                      Size
+                      <select
+                        value={selectedSizes[product.id] ?? ''}
+                        onChange={(event) =>
+                          setSelectedSizes((current) => ({
+                            ...current,
+                            [product.id]: event.target.value,
+                          }))
+                        }
+                        className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2"
+                      >
+                        {product.sizes.map((size) => (
+                          <option key={size} value={size}>{size}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <p className="mt-5 text-lg font-bold">{formatCurrency(Number(product.price))}</p>
                   <p className="mt-1 text-sm text-gray-500">
                     {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}

@@ -5,6 +5,7 @@ DEMO_PRODUCTS = [
         "description": "A heavyweight cotton tee with a bold streetwear graphic.",
         "price": "29.99",
         "stock": 12,
+        "sizes": ["XS", "S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -2,
@@ -12,6 +13,7 @@ DEMO_PRODUCTS = [
         "description": "A lightweight jacket with a relaxed fit for everyday wear.",
         "price": "79.99",
         "stock": 5,
+        "sizes": ["S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -3,
@@ -19,6 +21,7 @@ DEMO_PRODUCTS = [
         "description": "A structured cotton cap with an adjustable back strap.",
         "price": "24.99",
         "stock": 8,
+        "sizes": ["One Size"],
     },
     {
         "id": -4,
@@ -26,6 +29,7 @@ DEMO_PRODUCTS = [
         "description": "A compact everyday bag with room for your essentials.",
         "price": "34.99",
         "stock": 6,
+        "sizes": ["One Size"],
     },
     {
         "id": -5,
@@ -33,6 +37,7 @@ DEMO_PRODUCTS = [
         "description": "A soft fleece hoodie with a roomy fit and front pocket.",
         "price": "64.99",
         "stock": 9,
+        "sizes": ["XS", "S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -6,
@@ -40,6 +45,7 @@ DEMO_PRODUCTS = [
         "description": "Durable relaxed-fit cargos with roomy side pockets.",
         "price": "59.99",
         "stock": 7,
+        "sizes": ["XS", "S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -7,
@@ -47,6 +53,7 @@ DEMO_PRODUCTS = [
         "description": "Comfortable everyday sneakers with a vintage-inspired look.",
         "price": "89.99",
         "stock": 4,
+        "sizes": ["7", "8", "9", "10", "11", "12"],
     },
     {
         "id": -8,
@@ -54,6 +61,7 @@ DEMO_PRODUCTS = [
         "description": "A versatile midweight denim layer with snap buttons.",
         "price": "69.99",
         "stock": 6,
+        "sizes": ["S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -9,
@@ -61,6 +69,7 @@ DEMO_PRODUCTS = [
         "description": "A warm rib-knit beanie finished with a folded cuff.",
         "price": "19.99",
         "stock": 15,
+        "sizes": ["One Size"],
     },
     {
         "id": -10,
@@ -68,6 +77,7 @@ DEMO_PRODUCTS = [
         "description": "A three-pack of cushioned everyday crew socks.",
         "price": "14.99",
         "stock": 20,
+        "sizes": ["One Size"],
     },
     {
         "id": -11,
@@ -75,6 +85,7 @@ DEMO_PRODUCTS = [
         "description": "A packable windbreaker with a hood and zip pockets.",
         "price": "74.99",
         "stock": 5,
+        "sizes": ["S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -12,
@@ -82,6 +93,7 @@ DEMO_PRODUCTS = [
         "description": "A compact zip pouch with an adjustable shoulder strap.",
         "price": "29.99",
         "stock": 8,
+        "sizes": ["One Size"],
     },
     {
         "id": -13,
@@ -89,6 +101,7 @@ DEMO_PRODUCTS = [
         "description": "Soft track pants with a tapered leg and elastic waist.",
         "price": "49.99",
         "stock": 7,
+        "sizes": ["XS", "S", "M", "L", "XL", "XXL"],
     },
     {
         "id": -14,
@@ -96,6 +109,7 @@ DEMO_PRODUCTS = [
         "description": "Classic high-top sneakers with a durable canvas upper.",
         "price": "69.99",
         "stock": 3,
+        "sizes": ["7", "8", "9", "10", "11", "12"],
     },
 ]
 

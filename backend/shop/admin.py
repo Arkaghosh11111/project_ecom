@@ -36,7 +36,11 @@ class StoreDjangoUserAdmin(DjangoUserAdmin):
     inlines = (WishlistItemInline, OrderInline)
 
 
-admin.site.register(Product)
+@admin.register(Product)
+class ProductAdmin(admin.ModelAdmin):
+    list_display = ("name", "price", "stock", "created_at")
+    search_fields = ("name", "description")
+    fields = ("name", "description", "price", "stock", "image_url", "image", "sizes")
 
 
 @admin.register(WishlistItem)
@@ -48,6 +52,7 @@ class WishlistItemAdmin(admin.ModelAdmin):
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
+    readonly_fields = ("size",)
     extra = 0
 
 

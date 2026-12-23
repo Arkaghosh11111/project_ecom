@@ -28,15 +28,21 @@ def _account_owner(user):
     return {"django_user": user}
 
 
-def _create_order(request, product_ids, payment_method, order_status):
+def _create_order(request, product_ids, product_sizes, payment_method, order_status):
     if not isinstance(product_ids, list) or not product_ids:
         raise ValueError("Select at least one product to order.")
 
     if len(set(map(str, product_ids))) != len(product_ids):
         raise ValueError("A product can only be included once per order.")
+    if not isinstance(product_sizes, dict):
+        raise ValueError("Product sizes must be provided as a mapping.")
 
     products = [
-        _product_snapshot(product_id, require_stock=True)
+        _product_snapshot(
+            product_id,
+            require_stock=True,
+            selected_size=product_sizes.get(str(product_id), ""),
+        )
         for product_id in product_ids
     ]
     total = sum((product["price"] for product in products), Decimal("0.00"))
@@ -54,6 +60,7 @@ def _create_order(request, product_ids, payment_method, order_status):
                 product_id_snapshot=product["product_id_snapshot"],
                 product_name=product["product_name"],
                 price=product["price"],
+                size=product["size"],
             )
             for product in products
         ])
@@ -61,7 +68,7 @@ def _create_order(request, product_ids, payment_method, order_status):
     return order
 
 
-def _product_snapshot(product_id, require_stock=False):
+def _product_snapshot(product_id, require_stock=False, selected_size=""):
     try:
         product_id = int(product_id)
     except (TypeError, ValueError):
@@ -80,6 +87,7 @@ def _product_snapshot(product_id, require_stock=False):
             "description": product_data["description"],
             "price": Decimal(product_data["price"]),
             "stock": product_data["stock"],
+            "size": _validated_size(selected_size, product_data["sizes"]),
         }
 
     try:
@@ -97,7 +105,17 @@ def _product_snapshot(product_id, require_stock=False):
         "description": product.description,
         "price": product.price,
         "stock": product.stock,
+        "size": _validated_size(selected_size, product.available_sizes),
     }
+
+
+def _validated_size(selected_size, available_sizes):
+    if not isinstance(selected_size, str):
+        raise ValueError("A valid product size is required.")
+    selected_size = selected_size.strip()
+    if selected_size and selected_size not in available_sizes:
+        raise ValueError("The selected size is not available for this product.")
+    return selected_size
 
 
 @api_view(["GET"])
@@ -108,7 +126,7 @@ def home(request):
 @api_view(["GET"])
 def products(request):
     items = Product.objects.all().order_by("-created_at")
-    serializer = ProductSerializer(items, many=True)
+    serializer = ProductSerializer(items, many=True, context={"request": request})
     return Response(list(serializer.data) + DEMO_PRODUCTS)
 
 
@@ -129,7 +147,7 @@ class WishlistView(APIView):
         item, created = WishlistItem.objects.get_or_create(
             **_account_owner(request.user),
             product_id_snapshot=product["product_id_snapshot"],
-            defaults=product,
+            defaults={key: value for key, value in product.items() if key != "size"},
         )
         return Response(
             WishlistItemSerializer(item).data,
@@ -169,6 +187,7 @@ class OrderView(APIView):
             order = _create_order(
                 request,
                 request.data.get("product_ids"),
+                request.data.get("product_sizes", {}),
                 Order.PAYMENT_CASH_ON_DELIVERY,
                 Order.STATUS_PLACED,
             )
@@ -200,6 +219,7 @@ class RazorpayOrderView(APIView):
             order = _create_order(
                 request,
                 request.data.get("product_ids"),
+                request.data.get("product_sizes", {}),
                 Order.PAYMENT_RAZORPAY,
                 Order.STATUS_PAYMENT_PENDING,
             )

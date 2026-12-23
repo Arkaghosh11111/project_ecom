@@ -31,6 +31,13 @@ class Product(models.Model):
     description = models.TextField()
     price = models.DecimalField(max_digits=10, decimal_places=2)
     stock = models.IntegerField()
+    image = models.ImageField(upload_to="products/", blank=True)
+    image_url = models.URLField(blank=True)
+    sizes = models.CharField(
+        max_length=100,
+        default="XS, S, M, L, XL, XXL",
+        help_text="Comma-separated sizes, for example: XS, S, M, L, XL",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -38,6 +45,10 @@ class Product(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def available_sizes(self):
+        return [size.strip() for size in self.sizes.split(",") if size.strip()]
 
 
 class WishlistItem(models.Model):
@@ -172,6 +183,7 @@ class OrderItem(models.Model):
     product_name = models.CharField(max_length=255)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     quantity = models.PositiveIntegerField(default=1)
+    size = models.CharField(max_length=32, blank=True)
 
     def __str__(self):
         return self.product_name

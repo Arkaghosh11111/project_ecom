@@ -16,6 +16,7 @@ type Product = {
   description: string;
   price: string;
   stock: number;
+  selectedSize?: string;
 };
 
 type PendingVerification = {
@@ -104,7 +105,12 @@ export default function PaymentPage() {
       const response = await authenticatedFetch(`${API_BASE_URL}/orders/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product_ids: products.map((product) => product.id) }),
+        body: JSON.stringify({
+          product_ids: products.map((product) => product.id),
+          product_sizes: Object.fromEntries(
+            products.map((product) => [product.id, product.selectedSize ?? '']),
+          ),
+        }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -171,7 +177,12 @@ export default function PaymentPage() {
       const response = await authenticatedFetch(`${API_BASE_URL}/payments/razorpay/orders/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ product_ids: products.map((product) => product.id) }),
+        body: JSON.stringify({
+          product_ids: products.map((product) => product.id),
+          product_sizes: Object.fromEntries(
+            products.map((product) => [product.id, product.selectedSize ?? '']),
+          ),
+        }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -291,6 +302,9 @@ export default function PaymentPage() {
                   <div>
                     <h3 className="font-medium">{product.name}</h3>
                     <p className="mt-1 text-sm text-gray-600">{product.description}</p>
+                    {product.selectedSize && (
+                      <p className="mt-1 text-sm text-gray-600">Size: {product.selectedSize}</p>
+                    )}
                   </div>
                   <span className="whitespace-nowrap font-semibold">
                     {formatCurrency(Number(product.price))}

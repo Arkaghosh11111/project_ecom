@@ -8,3 +8,4 @@ whitenoise>=6.9,<7.0
 djangorestframework-simplejwt
 gunicorn
 razorpay>=1.4,<2.0
+Pillow>=10,<12
