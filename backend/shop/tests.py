@@ -255,6 +255,14 @@ class PerAccountStoreTests(APITestCase):
         self.assertEqual(product_data["image_url"], "")
         self.assertEqual(product_data["sizes"], ["XS", "S", "M", "L", "XL", "XXL"])
 
+    def test_demo_catalog_has_30_products_with_images_and_sizes(self):
+        response = self.client.get("/products/")
+
+        demo_products = [product for product in response.data if product["id"] < 0]
+        self.assertEqual(len(demo_products), 30)
+        self.assertTrue(all(product["image_url"].startswith("https://") for product in demo_products))
+        self.assertTrue(all(product["sizes"] for product in demo_products))
+
     def test_uploaded_webp_product_image_is_available_when_debug_is_disabled(self):
         image_buffer = io.BytesIO()
         Image.new("RGB", (1, 1), color="red").save(image_buffer, format="WEBP")
