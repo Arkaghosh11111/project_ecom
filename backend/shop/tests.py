@@ -14,7 +14,7 @@ from PIL import Image
 
 import razorpay
 
-from .models import CustomUser, Order, OrderItem, Product, WishlistItem
+from .models import Category, CustomUser, Order, OrderItem, Product, WishlistItem
 
 
 class RenderSuperuserBootstrapTests(APITestCase):
@@ -258,12 +258,17 @@ class PerAccountStoreTests(APITestCase):
         self.assertEqual(wishlist_response.status_code, 200, wishlist_response.data)
 
     def test_product_listing_includes_image_url_and_available_sizes(self):
+        category = Category.objects.create(name="T-Shirts")
+        self.product.category = category
+        self.product.save(update_fields=["category"])
         response = self.client.get("/products/")
 
         self.assertEqual(response.status_code, 200)
         product_data = next(item for item in response.data if item["id"] == self.product.id)
         self.assertEqual(product_data["image_url"], "")
         self.assertEqual(product_data["sizes"], ["XS", "S", "M", "L", "XL", "XXL"])
+        self.assertEqual(product_data["category_id"], category.id)
+        self.assertEqual(product_data["category_name"], "T-Shirts")
 
     def test_demo_catalog_has_30_products_with_images_and_sizes(self):
         response = self.client.get("/products/")
@@ -346,6 +351,26 @@ class PerAccountStoreTests(APITestCase):
 
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(OrderItem.objects.get().size, "M")
+
+    def test_order_uses_the_selected_size_price(self):
+        self.product.size_prices = {"XS": "39.50", "M": "52.75", "XL": "61.00"}
+        self.product.save(update_fields=["size_prices"])
+        self.authenticate_as(self.first_user)
+
+        response = self.client.post(
+            "/orders/",
+            {
+                "product_ids": [self.product.id],
+                "product_sizes": {str(self.product.id): "XL"},
+                "shipping_address": self.shipping_address,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["total"], "61.00")
+        item = OrderItem.objects.get()
+        self.assertEqual(str(item.price), "61.00")
 
     def test_order_rejects_unavailable_product_size(self):
         self.authenticate_as(self.first_user)

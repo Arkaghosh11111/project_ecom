@@ -30,9 +30,11 @@ DEMO_PRODUCTS = [
         "id": -1,
         "name": "Classic Graphic Tee",
         "description": "A heavyweight cotton tee with a bold streetwear graphic.",
+        "category": "T-Shirts",
         "price": "29.99",
         "stock": 12,
         "sizes": ["XS", "S", "M", "L", "XL", "XXL"],
+        "size_prices": {"XS": "29.99", "S": "29.99", "M": "32.99", "L": "32.99", "XL": "35.99", "XXL": "35.99"},
         "image_url": DEMO_IMAGES["tshirts"][0],
     },
     {

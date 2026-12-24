@@ -16,6 +16,10 @@ type Product = {
   stock: number;
   image_url?: string;
   sizes: string[];
+  category_id?: number | null;
+  category_name?: string | null;
+  size_prices?: Record<string, string>;
+  size_options?: Array<{ size: string; price: string }>;
   selectedSize?: string;
 };
 
@@ -89,7 +93,12 @@ export default function ProductsPage() {
   }, []);
 
   const togglePurchase = (product: Product) => {
-    const productWithSize = { ...product, selectedSize: selectedSizes[product.id] ?? '' };
+    const selectedSize = selectedSizes[product.id] ?? product.sizes[0] ?? '';
+    const productWithSize = {
+      ...product,
+      selectedSize,
+      price: getSelectedPrice(product, selectedSize),
+    };
     const nextProducts = selectedProducts.some((item) => item.id === product.id)
       ? selectedProducts.filter((item) => item.id !== product.id)
       : [...selectedProducts, productWithSize];
@@ -105,6 +114,29 @@ export default function ProductsPage() {
     }
 
     togglePurchase(product);
+  };
+
+  const getSelectedPrice = (product: Product, size: string) => {
+    const option = product.size_options?.find((item) => item.size === size);
+    if (option) return option.price;
+    if (product.size_prices && size in product.size_prices) {
+      return product.size_prices[size];
+    }
+    return product.price;
+  };
+
+  const handleSizeChange = (product: Product, size: string) => {
+    setSelectedSizes((current) => ({ ...current, [product.id]: size }));
+    setSelectedProducts((current) => {
+      if (!current.some((item) => item.id === product.id)) return current;
+      const next = current.map((item) =>
+        item.id === product.id
+          ? { ...item, selectedSize: size, price: getSelectedPrice(product, size) }
+          : item,
+      );
+      localStorage.setItem('checkoutProducts', JSON.stringify(next));
+      return next;
+    });
   };
 
   const handleWishlistClick = async (product: Product) => {
@@ -205,18 +237,18 @@ export default function ProductsPage() {
                     </div>
                   )}
                   <h2 className="text-xl font-semibold">{product.name}</h2>
+                  {product.category_name && (
+                    <p className="mt-1 text-sm font-medium text-amber-700">
+                      {product.category_name}
+                    </p>
+                  )}
                   <p className="mt-2 min-h-12 text-sm text-gray-600">{product.description}</p>
                   {product.sizes.length > 0 && (
                     <label className="mt-4 block text-sm font-medium text-gray-700">
                       Size
                       <select
                         value={selectedSizes[product.id] ?? ''}
-                        onChange={(event) =>
-                          setSelectedSizes((current) => ({
-                            ...current,
-                            [product.id]: event.target.value,
-                          }))
-                        }
+                        onChange={(event) => handleSizeChange(product, event.target.value)}
                         className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2"
                       >
                         {product.sizes.map((size) => (
@@ -225,7 +257,12 @@ export default function ProductsPage() {
                       </select>
                     </label>
                   )}
-                  <p className="mt-5 text-lg font-bold">{formatCurrency(Number(product.price))}</p>
+                  <p className="mt-5 text-lg font-bold">
+                    {formatCurrency(Number(getSelectedPrice(
+                      product,
+                      selectedSizes[product.id] ?? product.sizes[0] ?? '',
+                    )))}
+                  </p>
                   <p className="mt-1 text-sm text-gray-500">
                     {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
                   </p>

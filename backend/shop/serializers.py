@@ -25,6 +25,10 @@ class ShippingAddressSerializer(serializers.Serializer):
 class ProductSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     sizes = serializers.SerializerMethodField()
+    size_prices = serializers.SerializerMethodField()
+    size_options = serializers.SerializerMethodField()
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    category_id = serializers.IntegerField(source="category.id", read_only=True)
 
     class Meta:
         model = Product
@@ -32,11 +36,15 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
+            "category_id",
+            "category_name",
             "price",
             "stock",
             "created_at",
             "image_url",
             "sizes",
+            "size_prices",
+            "size_options",
         )
 
     def get_image_url(self, product):
@@ -48,6 +56,24 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def get_sizes(self, product):
         return product.available_sizes
+
+    def get_size_prices(self, product):
+        if not isinstance(product.size_prices, dict):
+            return {}
+        return {
+            str(size): str(price)
+            for size, price in product.size_prices.items()
+            if str(size).strip()
+        }
+
+    def get_size_options(self, product):
+        return [
+            {
+                "size": size,
+                "price": str(product.price_for_size(size)),
+            }
+            for size in product.available_sizes
+        ]
 
 
 class WishlistItemSerializer(serializers.ModelSerializer):

@@ -25,11 +25,36 @@ class CustomUser(models.Model):
         return True
 
 
+# ✅ Product Category
+class Category(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+
+    class Meta:
+        db_table = 'categories'
+        ordering = ["name"]
+        verbose_name_plural = "Categories"
+
+    def __str__(self):
+        return self.name
+
+
 # ✅ Product Model (separate class)
 class Product(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField()
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="products",
+    )
     price = models.DecimalField(max_digits=10, decimal_places=2)
+    size_prices = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Per-size prices, for example: {"XS": "499.00", "XL": "599.00"}',
+    )
     stock = models.IntegerField()
     image = models.ImageField(upload_to="products/", blank=True)
     image_url = models.URLField(blank=True)
@@ -49,6 +74,17 @@ class Product(models.Model):
     @property
     def available_sizes(self):
         return [size.strip() for size in self.sizes.split(",") if size.strip()]
+
+    def price_for_size(self, size):
+        if not isinstance(self.size_prices, dict):
+            return self.price
+        size_price = self.size_prices.get(str(size).strip())
+        if size_price in (None, ""):
+            return self.price
+        try:
+            return Decimal(str(size_price))
+        except Exception:
+            return self.price
 
 
 class WishlistItem(models.Model):

@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
-from .models import CustomUser, Order, OrderItem, Product, WishlistItem
+from .models import Category, CustomUser, Order, OrderItem, Product, WishlistItem
 
 
 class WishlistItemInline(admin.TabularInline):
@@ -38,9 +38,26 @@ class StoreDjangoUserAdmin(DjangoUserAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ("name", "price", "stock", "created_at")
-    search_fields = ("name", "description")
-    fields = ("name", "description", "price", "stock", "image_url", "image", "sizes")
+    list_display = ("name", "category", "price", "size_prices", "stock", "created_at")
+    search_fields = ("name", "description", "category__name")
+    list_filter = ("category",)
+    fields = (
+        "name",
+        "description",
+        "category",
+        "price",
+        "size_prices",
+        "stock",
+        "image_url",
+        "image",
+        "sizes",
+    )
+
+
+@admin.register(Category)
+class CategoryAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
 
 
 @admin.register(WishlistItem)
@@ -52,7 +69,7 @@ class WishlistItemAdmin(admin.ModelAdmin):
 
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
-    readonly_fields = ("size",)
+    readonly_fields = ("product_name", "size", "price", "quantity")
     extra = 0
 
 
@@ -64,9 +81,65 @@ class OrderAdmin(admin.ModelAdmin):
         "status",
         "payment_method",
         "total",
+        "shipping_full_name",
+        "shipping_phone",
+        "shipping_city",
+        "shipping_postal_code",
         "created_at",
     )
-    search_fields = ("custom_user__username", "django_user__username", "items__product_name")
+    search_fields = (
+        "custom_user__username",
+        "django_user__username",
+        "items__product_name",
+        "shipping_full_name",
+        "shipping_phone",
+        "shipping_address_line1",
+        "shipping_city",
+        "shipping_postal_code",
+    )
     list_filter = ("status", "payment_method", "created_at")
+    readonly_fields = (
+        "django_user",
+        "custom_user",
+        "payment_method",
+        "razorpay_order_id",
+        "razorpay_payment_id",
+        "shipping_full_name",
+        "shipping_phone",
+        "shipping_address_line1",
+        "shipping_address_line2",
+        "shipping_city",
+        "shipping_state",
+        "shipping_postal_code",
+        "shipping_country",
+        "total",
+        "created_at",
+    )
+    fieldsets = (
+        ("Order", {
+            "fields": (
+                "django_user",
+                "custom_user",
+                "status",
+                "payment_method",
+                "total",
+                "razorpay_order_id",
+                "razorpay_payment_id",
+                "created_at",
+            )
+        }),
+        ("Delivery Details", {
+            "fields": (
+                "shipping_full_name",
+                "shipping_phone",
+                "shipping_address_line1",
+                "shipping_address_line2",
+                "shipping_city",
+                "shipping_state",
+                "shipping_postal_code",
+                "shipping_country",
+            )
+        }),
+    )
     inlines = (OrderItemInline,)
 

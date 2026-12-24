@@ -99,14 +99,21 @@ def _product_snapshot(product_id, require_stock=False, selected_size=""):
             raise ValueError("The selected demo product does not exist.")
         if require_stock and product_data["stock"] <= 0:
             raise ValueError(f"{product_data['name']} is out of stock.")
+        size = _validated_size(selected_size, product_data["sizes"])
+        size_prices = product_data.get("size_prices", {})
+        price = (
+            Decimal(str(size_prices.get(size)))
+            if isinstance(size_prices, dict) and size and size_prices.get(size) not in (None, "")
+            else Decimal(product_data["price"])
+        )
         return {
             "product": None,
             "product_id_snapshot": product_id,
             "product_name": product_data["name"],
             "description": product_data["description"],
-            "price": Decimal(product_data["price"]),
+            "price": price,
             "stock": product_data["stock"],
-            "size": _validated_size(selected_size, product_data["sizes"]),
+            "size": size,
         }
 
     try:
@@ -117,14 +124,15 @@ def _product_snapshot(product_id, require_stock=False, selected_size=""):
     if require_stock and product.stock <= 0:
         raise ValueError(f"{product.name} is out of stock.")
 
+    size = _validated_size(selected_size, product.available_sizes)
     return {
         "product": product,
         "product_id_snapshot": product.pk,
         "product_name": product.name,
         "description": product.description,
-        "price": product.price,
+        "price": product.price_for_size(size),
         "stock": product.stock,
-        "size": _validated_size(selected_size, product.available_sizes),
+        "size": size,
     }
 
 
@@ -146,7 +154,15 @@ def home(request):
 def products(request):
     items = Product.objects.all().order_by("-created_at")
     serializer = ProductSerializer(items, many=True, context={"request": request})
-    return Response(list(serializer.data) + DEMO_PRODUCTS)
+    demo_items = [
+        {
+            **product,
+            "category_id": None,
+            "category_name": product.get("category", "Streetwear"),
+        }
+        for product in DEMO_PRODUCTS
+    ]
+    return Response(list(serializer.data) + demo_items)
 
 
 class WishlistView(APIView):
