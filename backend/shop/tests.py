@@ -14,7 +14,7 @@ from PIL import Image
 
 import razorpay
 
-from .models import Category, CustomUser, Order, OrderItem, Product, ProductSizePrice, WishlistItem
+from .models import Category, CustomUser, Order, OrderItem, Product, WishlistItem
 
 
 class RenderSuperuserBootstrapTests(APITestCase):
@@ -260,7 +260,9 @@ class PerAccountStoreTests(APITestCase):
     def test_product_listing_includes_image_url_and_available_sizes(self):
         category = Category.objects.create(name="T-Shirts")
         self.product.category = category
-        self.product.save(update_fields=["category"])
+        self.product.size_prices = {"M": "52.75"}
+        self.product.size_stocks = {"M": 3}
+        self.product.save(update_fields=["category", "size_prices", "size_stocks"])
         response = self.client.get("/products/")
 
         self.assertEqual(response.status_code, 200)
@@ -269,6 +271,13 @@ class PerAccountStoreTests(APITestCase):
         self.assertEqual(product_data["sizes"], ["XS", "S", "M", "L", "XL", "XXL"])
         self.assertEqual(product_data["category_id"], category.id)
         self.assertEqual(product_data["category_name"], "T-Shirts")
+        self.assertEqual(product_data["size_prices"]["M"], "52.75")
+        self.assertEqual(product_data["size_stocks"]["M"], 3)
+        medium_option = next(
+            option for option in product_data["size_options"] if option["size"] == "M"
+        )
+        self.assertEqual(medium_option["price"], "52.75")
+        self.assertEqual(medium_option["stock"], 3)
 
     def test_demo_catalog_has_30_products_with_images_and_sizes(self):
         response = self.client.get("/products/")
@@ -372,9 +381,28 @@ class PerAccountStoreTests(APITestCase):
         item = OrderItem.objects.get()
         self.assertEqual(str(item.price), "61.00")
 
-    def test_admin_size_price_row_overrides_the_base_price(self):
-        ProductSizePrice.objects.create(product=self.product, size="M", price="52.75")
-        ProductSizePrice.objects.create(product=self.product, size="XL", price="61.00")
+    def test_order_uses_per_size_json_price_and_stock(self):
+        self.product.size_prices = {"M": "52.75", "XL": "61.00"}
+        self.product.size_stocks = {"M": 3, "XL": 0}
+        self.product.save(update_fields=["size_prices", "size_stocks"])
+        self.authenticate_as(self.first_user)
+
+        response = self.client.post(
+            "/orders/",
+            {
+                "product_ids": [self.product.id],
+                "product_sizes": {str(self.product.id): "M"},
+                "shipping_address": self.shipping_address,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["total"], "52.75")
+
+    def test_order_rejects_size_with_zero_stock(self):
+        self.product.size_stocks = {"XL": 0}
+        self.product.save(update_fields=["size_stocks"])
         self.authenticate_as(self.first_user)
 
         response = self.client.post(
@@ -387,8 +415,8 @@ class PerAccountStoreTests(APITestCase):
             format="json",
         )
 
-        self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(response.data["total"], "61.00")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Order.objects.exists())
 
     def test_order_rejects_unavailable_product_size(self):
         self.authenticate_as(self.first_user)

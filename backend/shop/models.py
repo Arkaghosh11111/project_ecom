@@ -55,6 +55,11 @@ class Product(models.Model):
         blank=True,
         help_text='Per-size prices, for example: {"XS": "499.00", "XL": "599.00"}',
     )
+    size_stocks = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Per-size stock quantities, for example: {"XS": 5, "XL": 2}',
+    )
     stock = models.IntegerField()
     image = models.ImageField(upload_to="products/", blank=True)
     image_url = models.URLField(blank=True)
@@ -76,10 +81,6 @@ class Product(models.Model):
         return [size.strip() for size in self.sizes.split(",") if size.strip()]
 
     def price_for_size(self, size):
-        if self.pk:
-            size_price = self.size_price_rows.filter(size=str(size).strip()).first()
-            if size_price:
-                return size_price.price
         if not isinstance(self.size_prices, dict):
             return self.price
         size_price = self.size_prices.get(str(size).strip())
@@ -90,28 +91,21 @@ class Product(models.Model):
         except Exception:
             return self.price
 
-
-class ProductSizePrice(models.Model):
-    product = models.ForeignKey(
-        Product,
-        on_delete=models.CASCADE,
-        related_name="size_price_rows",
-    )
-    size = models.CharField(max_length=32)
-    price = models.DecimalField(max_digits=10, decimal_places=2)
-
-    class Meta:
-        db_table = "product_size_prices"
-        ordering = ["size"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["product", "size"],
-                name="unique_product_size_price",
-            )
-        ]
-
-    def __str__(self):
-        return f"{self.product.name} - {self.size}: {self.price}"
+    def stock_for_size(self, size):
+        if not isinstance(self.size_stocks, dict):
+            return self.stock
+        size_stock = self.size_stocks.get(str(size).strip())
+        if size_stock is None:
+            return self.stock
+        if isinstance(size_stock, bool):
+            raise ValueError(f"Invalid stock quantity for size {size}.")
+        try:
+            quantity = int(size_stock)
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid stock quantity for size {size}.")
+        if quantity < 0 or str(quantity) != str(size_stock).strip():
+            raise ValueError(f"Invalid stock quantity for size {size}.")
+        return quantity
 
 
 class WishlistItem(models.Model):

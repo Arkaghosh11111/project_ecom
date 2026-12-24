@@ -26,6 +26,7 @@ class ProductSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     sizes = serializers.SerializerMethodField()
     size_prices = serializers.SerializerMethodField()
+    size_stocks = serializers.SerializerMethodField()
     size_options = serializers.SerializerMethodField()
     category_name = serializers.CharField(source="category.name", read_only=True)
     category_id = serializers.IntegerField(source="category.id", read_only=True)
@@ -44,6 +45,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "image_url",
             "sizes",
             "size_prices",
+            "size_stocks",
             "size_options",
         )
 
@@ -58,20 +60,21 @@ class ProductSerializer(serializers.ModelSerializer):
         return product.available_sizes
 
     def get_size_prices(self, product):
-        prices = {
+        return {
             str(size): str(price)
             for size, price in (product.size_prices if isinstance(product.size_prices, dict) else {}).items()
             if str(size).strip()
         }
-        for row in product.size_price_rows.all():
-            prices[row.size] = str(row.price)
-        return prices
+
+    def get_size_stocks(self, product):
+        return product.size_stocks if isinstance(product.size_stocks, dict) else {}
 
     def get_size_options(self, product):
         return [
             {
                 "size": size,
                 "price": str(product.price_for_size(size)),
+                "stock": product.stock_for_size(size),
             }
             for size in product.available_sizes
         ]

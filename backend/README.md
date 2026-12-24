@@ -16,6 +16,6 @@ Create products in Django admin at `/admin/`. A product can use an external imag
 
 The public `GET /products/` API also returns 30 ready-to-use demo products, including T-shirts, pants, and shoes with image URLs and size options.
 
-To charge different prices for different sizes, open the product in Django admin and use the **Size prices** rows below the product form. Enter each size and its own price, for example `M - 499.00` and `XL - 599.00`. The selected row overrides the product's base price during checkout. Sizes without a row use the base product price.
+To set different prices and stock quantities for each size, edit the product's **Size prices** and **Size stocks** JSON fields in Django admin. For example, use `{"M": "499.00", "XL": "599.00"}` for prices and `{"M": 5, "XL": 2}` for stock. Prices and availability follow the selected size; sizes without a size-specific value use the product's base price or stock.
 
 Checkout collects a delivery name, phone number, street address, city, state, postal code, and country. The API requires these details for both cash-on-delivery and Razorpay orders and stores a copy with each order.

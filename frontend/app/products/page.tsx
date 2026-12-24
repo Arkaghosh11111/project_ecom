@@ -19,7 +19,8 @@ type Product = {
   category_id?: number | null;
   category_name?: string | null;
   size_prices?: Record<string, string>;
-  size_options?: Array<{ size: string; price: string }>;
+  size_stocks?: Record<string, number | string>;
+  size_options?: Array<{ size: string; price: string; stock: number }>;
   selectedSize?: string;
 };
 
@@ -123,6 +124,13 @@ export default function ProductsPage() {
       return product.size_prices[size];
     }
     return product.price;
+  };
+
+  const getSelectedStock = (product: Product, size: string) => {
+    const option = product.size_options?.find((item) => item.size === size);
+    if (option) return option.stock;
+    const sizeStock = product.size_stocks?.[size];
+    return sizeStock === undefined ? product.stock : Number(sizeStock);
   };
 
   const handleSizeChange = (product: Product, size: string) => {
@@ -264,13 +272,24 @@ export default function ProductsPage() {
                     )))}
                   </p>
                   <p className="mt-1 text-sm text-gray-500">
-                    {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
+                    {getSelectedStock(
+                      product,
+                      selectedSizes[product.id] ?? product.sizes[0] ?? '',
+                    ) > 0
+                      ? `${getSelectedStock(
+                        product,
+                        selectedSizes[product.id] ?? product.sizes[0] ?? '',
+                      )} in stock`
+                      : 'Out of stock'}
                   </p>
                   <div className="mt-5 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => handlePurchaseClick(product)}
-                      disabled={product.stock <= 0}
+                      disabled={getSelectedStock(
+                        product,
+                        selectedSizes[product.id] ?? product.sizes[0] ?? '',
+                      ) <= 0}
                       className="rounded-lg bg-black px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400"
                     >
                       {selectedProducts.some((item) => item.id === product.id)
