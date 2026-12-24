@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
-from .models import Category, CustomUser, Order, OrderItem, Product, WishlistItem
+from .models import Category, CustomUser, Order, OrderItem, Product, ProductSizePrice, WishlistItem
 
 
 class WishlistItemInline(admin.TabularInline):
@@ -36,9 +36,15 @@ class StoreDjangoUserAdmin(DjangoUserAdmin):
     inlines = (WishlistItemInline, OrderInline)
 
 
+class ProductSizePriceInline(admin.TabularInline):
+    model = ProductSizePrice
+    extra = 6
+    fields = ("size", "price")
+
+
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ("name", "category", "price", "size_prices", "stock", "created_at")
+    list_display = ("name", "category", "price", "stock", "created_at")
     search_fields = ("name", "description", "category__name")
     list_filter = ("category",)
     fields = (
@@ -52,6 +58,7 @@ class ProductAdmin(admin.ModelAdmin):
         "image",
         "sizes",
     )
+    inlines = (ProductSizePriceInline,)
 
 
 @admin.register(Category)

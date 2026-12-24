@@ -58,13 +58,14 @@ class ProductSerializer(serializers.ModelSerializer):
         return product.available_sizes
 
     def get_size_prices(self, product):
-        if not isinstance(product.size_prices, dict):
-            return {}
-        return {
+        prices = {
             str(size): str(price)
-            for size, price in product.size_prices.items()
+            for size, price in (product.size_prices if isinstance(product.size_prices, dict) else {}).items()
             if str(size).strip()
         }
+        for row in product.size_price_rows.all():
+            prices[row.size] = str(row.price)
+        return prices
 
     def get_size_options(self, product):
         return [

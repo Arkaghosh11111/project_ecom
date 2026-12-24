@@ -300,4 +300,20 @@ DEMO_PRODUCTS = [
     },
 ]
 
+SIZE_PRICE_OFFSETS = {
+    "XS": -4.00,
+    "S": -2.00,
+    "M": 0.00,
+    "L": 3.00,
+    "XL": 5.00,
+    "XXL": 7.00,
+}
+
+for demo_product in DEMO_PRODUCTS:
+    base_price = float(demo_product["price"])
+    demo_product["size_prices"] = {
+        size: f"{base_price + SIZE_PRICE_OFFSETS.get(size, float(index) * 1.0):.2f}"
+        for index, size in enumerate(demo_product["sizes"], start=1)
+    }
+
 DEMO_PRODUCTS_BY_ID = {product["id"]: product for product in DEMO_PRODUCTS}

@@ -76,6 +76,10 @@ class Product(models.Model):
         return [size.strip() for size in self.sizes.split(",") if size.strip()]
 
     def price_for_size(self, size):
+        if self.pk:
+            size_price = self.size_price_rows.filter(size=str(size).strip()).first()
+            if size_price:
+                return size_price.price
         if not isinstance(self.size_prices, dict):
             return self.price
         size_price = self.size_prices.get(str(size).strip())
@@ -85,6 +89,29 @@ class Product(models.Model):
             return Decimal(str(size_price))
         except Exception:
             return self.price
+
+
+class ProductSizePrice(models.Model):
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="size_price_rows",
+    )
+    size = models.CharField(max_length=32)
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        db_table = "product_size_prices"
+        ordering = ["size"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["product", "size"],
+                name="unique_product_size_price",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.product.name} - {self.size}: {self.price}"
 
 
 class WishlistItem(models.Model):

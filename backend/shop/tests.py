@@ -14,7 +14,7 @@ from PIL import Image
 
 import razorpay
 
-from .models import Category, CustomUser, Order, OrderItem, Product, WishlistItem
+from .models import Category, CustomUser, Order, OrderItem, Product, ProductSizePrice, WishlistItem
 
 
 class RenderSuperuserBootstrapTests(APITestCase):
@@ -371,6 +371,24 @@ class PerAccountStoreTests(APITestCase):
         self.assertEqual(response.data["total"], "61.00")
         item = OrderItem.objects.get()
         self.assertEqual(str(item.price), "61.00")
+
+    def test_admin_size_price_row_overrides_the_base_price(self):
+        ProductSizePrice.objects.create(product=self.product, size="M", price="52.75")
+        ProductSizePrice.objects.create(product=self.product, size="XL", price="61.00")
+        self.authenticate_as(self.first_user)
+
+        response = self.client.post(
+            "/orders/",
+            {
+                "product_ids": [self.product.id],
+                "product_sizes": {str(self.product.id): "XL"},
+                "shipping_address": self.shipping_address,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["total"], "61.00")
 
     def test_order_rejects_unavailable_product_size(self):
         self.authenticate_as(self.first_user)
